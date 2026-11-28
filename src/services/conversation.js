@@ -910,7 +910,7 @@ async function sendAuthorizationPrompt(phone) {
       "📲 Avisarte cuando esté listo.\n" +
       "💬 Ayudarte si necesitas algo.\n\n" +
       "Política de Privacidad aquí:\n" +
-      "https://camilo-proyectos.onrender.com/politica-de-privacidad/",
+      "https://camilo-proyectos-j8v3.onrender.com/politica-de-privacidad/",
     [
       { id: "auth_si", title: "Sí, autorizo" },
       { id: "auth_no", title: "No, gracias" }
