@@ -35,6 +35,7 @@ import {
   registerAdminPushSubscription
 } from "./services/admin-notifications.js";
 import { publishAdminEvent, subscribeAdminEvents } from "./services/admin-events.js";
+import { extractInboundMessage, extractIncomingText } from "./services/inbound-message.js";
 import { downloadWhatsAppImage } from "./services/whatsapp-media.js";
 import { sendWhatsAppMessage } from "./config/whatsapp.js";
 
@@ -210,7 +211,11 @@ function orderCounts(orders) {
 
 async function handleInboundImage(phone, image) {
   if (!image?.id) {
-    await sendWhatsAppMessage(phone, "No pude leer el comprobante. Por favor, envía la imagen nuevamente.");
+    console.warn("⚠️ Se recibió una imagen sin identificador multimedia; revisa el mapeo del payload de Make.");
+    await sendWhatsAppMessage(
+      phone,
+      "Recibí tu imagen, pero el sistema no pudo acceder al archivo. El pago aún no está validado: el personal revisa cada comprobante. Envíala nuevamente como foto o comunícate con el personal."
+    );
     return { ok: false, reason: "missing_media_id" };
   }
 
@@ -237,7 +242,7 @@ async function handleInboundImage(phone, image) {
     console.error("❌ No se pudo guardar el comprobante de transferencia:", error.message);
     await sendWhatsAppMessage(
       phone,
-      "No pudimos guardar la imagen del comprobante. Intenta enviarla de nuevo o comunícate con el personal."
+      "No pudimos procesar la imagen del comprobante. El pago aún no está validado: el personal revisa cada comprobante. Intenta enviarla de nuevo o comunícate con el personal."
     );
     return { ok: false, reason: "proof_processing_failed" };
   }
@@ -586,70 +591,6 @@ app.post("/api/admin/push-subscriptions", requireAdmin, requireAdminCsrf, async 
     return res.status(500).json({ ok: false, error: "No se pudo guardar la suscripción." });
   }
 });
-
-function extractIncomingText(message) {
-  if (!message) return null;
-
-  if (message.interactive) {
-    const interactive = message.interactive;
-
-    if (interactive.list_reply) {
-      return interactive.list_reply.id ?? interactive.list_reply.title ?? null;
-    }
-
-    if (interactive.button_reply) {
-      return interactive.button_reply.id ?? interactive.button_reply.title ?? null;
-    }
-  }
-
-  if (message.text?.body !== undefined) {
-    return message.text.body;
-  }
-
-  return null;
-}
-
-function extractInboundMessage(payload) {
-  const metaMessage = payload.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
-
-  if (metaMessage) {
-    return {
-      phone: metaMessage.from,
-      text: extractIncomingText(metaMessage),
-      type: metaMessage.type || "text",
-      image: metaMessage.image || null,
-      messageId: metaMessage.id || null
-    };
-  }
-
-  const nestedMessage =
-    (payload.message && typeof payload.message === "object" ? payload.message : null) ??
-    (payload.data?.message && typeof payload.data.message === "object" ? payload.data.message : null);
-  const simpleMessage = payload.messages?.[0] ?? payload.data?.messages?.[0] ?? nestedMessage;
-  const textFallback = [
-    payload.message,
-    payload.text,
-    payload.body,
-    payload.data?.message,
-    payload.data?.text
-  ].find((value) => typeof value === "string");
-  const text = extractIncomingText(simpleMessage) ?? textFallback ?? null;
-
-  const phone =
-    simpleMessage?.from ??
-    payload.phone ??
-    payload.from ??
-    payload?.data?.from ??
-    null;
-
-  return {
-    phone,
-    text,
-    type: simpleMessage?.type || "text",
-    image: simpleMessage?.image ?? payload.image ?? payload?.data?.image ?? null,
-    messageId: simpleMessage?.id ?? null
-  };
-}
 
 app.post("/make", async (req, res) => {
   if (!hasValidMakeSecret(req)) {

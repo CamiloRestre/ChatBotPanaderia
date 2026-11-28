@@ -38,6 +38,7 @@ server = spawn(process.execPath, [serverPath], {
     PORT: String(port),
     ORDERS_DATA_DIR: temporaryDirectory,
     API_TOKEN: "test-api-token",
+    MAKE_SECRET: "test-make-secret",
     ADMIN_USERNAME: "test-admin",
     ADMIN_PASSWORD: "test-password",
     ADMIN_SESSION_SECRET: "test-session-secret-with-at-least-32-characters"
@@ -139,6 +140,20 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
     headers: { Authorization: "Bearer test-api-token" }
   });
   assert.equal(prematurePrintAck.status, 409);
+
+  const imageWithoutType = await fetch(`${baseUrl}/make`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-make-secret": "test-make-secret"
+    },
+    body: JSON.stringify({
+      from: "3001234567",
+      image: { caption: "Pedido API-TRANSFER" }
+    })
+  });
+  assert.equal(imageWithoutType.status, 200);
+  assert.equal((await imageWithoutType.json()).ok, false);
 
   const confirmWithoutProof = await fetch(
     `${baseUrl}/api/admin/orders/${transfer.id}/confirm-payment`,
