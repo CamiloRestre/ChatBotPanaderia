@@ -90,6 +90,30 @@ test("pregunta únicamente los datos faltantes y exige confirmación", async () 
   assert.equal(sentMessages.some(({ url }) => url.endsWith("/pedidos")), false);
 });
 
+test("conserva la tarifa de barrio detectado mientras solicita los datos faltantes", async () => {
+  sentMessages.length = 0;
+  const phone = "573000000095";
+
+  await handleIncomingMessage(
+    phone,
+    "Quiero pedir cinco donas de chocolate en el barrio El Bosque"
+  );
+  await handleIncomingMessage(phone, "auth_si", "interactive");
+  assert.match(sentMessages.at(-1).payload.text.body, /nombre completo/);
+
+  await handleIncomingMessage(phone, "Cristian Camilo");
+  assert.match(sentMessages.at(-1).payload.text.body, /dirección de entrega/);
+
+  await handleIncomingMessage(phone, "Cra 28 E 11-10");
+  assert.match(sentMessages.at(-1).payload.interactive.body.text, /¿Cómo prefieres pagar/);
+
+  await handleIncomingMessage(phone, "pay_cash", "interactive");
+  const review = sentMessages.at(-1).payload.interactive.body.text;
+  assert.match(review, /Barrio: El Bosque/);
+  assert.match(review, /Domicilio: \$\s?1\.500/);
+  assert.match(review, /Total: \$\s?14\.000/);
+});
+
 test("pide elegir presentación si el nombre coloquial puede referirse a varias tortas", async () => {
   sentMessages.length = 0;
   const phone = "573000000096";

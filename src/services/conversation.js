@@ -1766,7 +1766,9 @@ function handleCustomerNameStep(phone, rawText, state) {
 
   state.customerName = capitalizeWords(name);
   state.deliveryMethod = "domicilio";
-  state.deliveryCost = 0;
+  state.deliveryCost = state.directOrder
+    ? Number(state.deliveryCost || 0)
+    : 0;
   if (state.directOrder) {
     states.set(phone, state);
     return continueDirectOrder(phone, state);
