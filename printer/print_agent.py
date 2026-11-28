@@ -3,12 +3,12 @@ import logging
 import os
 import tempfile
 import time
-from datetime import datetime
 from pathlib import Path
 
 import requests
 import win32print
 from dotenv import load_dotenv
+from receipt_formatting import format_date, format_phone
 
 load_dotenv()
 
@@ -69,19 +69,6 @@ def money(value):
     return clean_text(value)
 
 
-def format_date(value):
-    """Format an ISO date as dd/mm/aaaa hh:mm for the receipt."""
-    raw_value = clean_text(value)
-    if not raw_value:
-        return ""
-
-    try:
-        parsed = datetime.fromisoformat(raw_value.replace("Z", "+00:00"))
-        return parsed.strftime("%d/%m/%Y %H:%M")
-    except ValueError:
-        return raw_value
-
-
 def build_receipt(order):
     lines = []
 
@@ -102,7 +89,7 @@ def build_receipt(order):
 
     # Datos del cliente
     lines.extend(("normal", item) for item in line("Cliente", order.get("cliente")))
-    lines.extend(("normal", item) for item in line("Teléfono", order.get("telefono")))
+    lines.extend(("normal", item) for item in line("Teléfono", format_phone(order.get("telefono"))))
 
     # Dirección y referencia (solo si es domicilio)
     if is_delivery:
