@@ -15,6 +15,16 @@ Bot de WhatsApp creado para **Panadería Molinos**.
 El bot combina respuestas programadas con inteligencia artificial para ofrecer
 una atención rápida y sencilla a los clientes de la panadería.
 
+### Pedidos en lenguaje natural
+
+El cliente puede iniciar el pedido desde un mensaje libre. El bot conserva el
+consentimiento de datos, reconoce productos del catálogo y datos de entrega que
+se indiquen claramente, pregunta solo por la información faltante y solicita
+confirmar el resumen antes de registrar un pedido directo. Si hay varias
+presentaciones posibles, pide elegir una; el menú y el flujo guiado siguen
+disponibles. La extracción se valida con el catálogo y las tarifas existentes,
+sin inventar precios.
+
 ## Estado
 
 Proyecto personal en producción.

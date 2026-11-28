@@ -9,7 +9,8 @@
     "validate:menu": "node scripts/validate-menu.js",
     "test:delivery": "node --test scripts/test-delivery.js",
     "test:products": "node --test scripts/test-products.js",
-    "test:phone": "node --test scripts/test-phone.js"
+    "test:phone": "node --test scripts/test-phone.js",
+    "test:direct-order": "node --test scripts/test-direct-order.js scripts/test-direct-order-flow.js"
   },
   "engines": {
     "node": ">=18"

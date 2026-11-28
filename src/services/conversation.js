@@ -23,6 +23,11 @@ import {
 } from "../data/domicilio.js";
 import { calcularDistancia, geocodificarDireccion, PANADERIA_ADDRESS } from "../config/googleMaps.js";
 import { formatPhoneForDisplay } from "../utils/phone.js";
+import {
+  parseDirectOrderMessage,
+  parseOrderQuantity,
+  searchDirectOrderCandidates
+} from "./direct-order.js";
 import { getAiSalesResponse } from "./ai.js";
 import { notifyMake } from "./notify.js";
 
@@ -121,6 +126,7 @@ const ADVANCED_FLOW_STEPS = new Set([
   "ASK_NEIGHBORHOOD", "ASK_CONTACT_PHONE", "ASK_OTHER_PHONE",
   "OUT_OF_COVERAGE",
   "ASK_PAYMENT_METHOD",
+  "ORDER_REVIEW", "ORDER_REVIEW_EDIT",
   "ASK_RECO_CATEGORY", "ASK_RECO_MOOD",
   "SHOW_RECOMMENDATIONS", "ASK_LEAD_NAME", "ASK_LEAD_NEED"
 ]);
@@ -221,8 +227,32 @@ function findBestMatch(input, wordList) {
 }
 
 function isGreetingLike(text) {
+  if (isNaturalGreeting(text)) return true;
   const match = findBestMatch(text, GREETINGS);
   return Boolean(match && match.score >= 0.8);
+}
+
+function isNaturalGreeting(text) {
+  let remainder = normalize(text);
+  const greetings = [
+    "buenas tardes", "buenas noches", "buenos dias", "buen dia",
+    "hola", "holi", "buenas", "hey", "hello"
+  ];
+  let removedGreeting = true;
+
+  while (removedGreeting && remainder) {
+    removedGreeting = false;
+    for (const greeting of greetings) {
+      if (remainder === greeting) return true;
+      if (remainder.startsWith(`${greeting} `)) {
+        remainder = remainder.slice(greeting.length).trim();
+        removedGreeting = true;
+        break;
+      }
+    }
+  }
+
+  return ["", "como estas", "que tal", "como te va", "todo bien"].includes(remainder);
 }
 
 function isMenuCommand(text) {
@@ -308,6 +338,8 @@ const STEPS_HISTORY = {
   ASK_CONTACT_PHONE: "ASK_NEIGHBORHOOD",
   ASK_OTHER_PHONE: "ASK_CONTACT_PHONE",
   ASK_PAYMENT_METHOD: "ASK_CONTACT_PHONE",
+  ORDER_REVIEW: "ASK_PAYMENT_METHOD",
+  ORDER_REVIEW_EDIT: "ORDER_REVIEW",
   CONFIRM_CANCEL_ORDER: null
 };
 
@@ -390,6 +422,14 @@ export async function handleIncomingMessage(phone, message, messageType = "text"
     return sendAuthorizationPrompt(phone);
   }
 
+  if (state?.step === "CONSENT_DECLINED" && isOrderIntent(rawText)) {
+    return sendAuthorizationPrompt(phone, rawText);
+  }
+
+  if (!state && messageType === "text") {
+    return sendAuthorizationPrompt(phone, rawText);
+  }
+
   if (
     state?.step === "CANCEL_OPTIONS" ||
     text === "cancel_product" ||
@@ -401,6 +441,13 @@ export async function handleIncomingMessage(phone, message, messageType = "text"
 
   if (state?.step === "CONFIRM_CANCEL_ORDER") {
     return handleCancelConfirmationStep(phone, text, state);
+  }
+
+  if (
+    state?.step === "ORDER_REVIEW" &&
+    (text === "no" || text === "edit_direct_order" || text.startsWith("no "))
+  ) {
+    return handleOrderReviewStep(phone, text, state);
   }
 
   if (detectCancelIntent(text)) {
@@ -552,6 +599,12 @@ export async function handleIncomingMessage(phone, message, messageType = "text"
 
     case "ASK_PAYMENT_METHOD":
       return handlePaymentMethodStep(phone, text, state);
+
+    case "ORDER_REVIEW":
+      return handleOrderReviewStep(phone, text, state);
+
+    case "ORDER_REVIEW_EDIT":
+      return handleOrderReviewEditStep(phone, rawText, state);
 
     case "ASK_RECO_CATEGORY":
       return handleRecoCategoryStep(phone, text, state);
@@ -784,6 +837,12 @@ function resendStepPrompt(phone, state) {
       return sendOutOfCoverageQuestion(phone);
     case "ASK_PAYMENT_METHOD":
       return sendPaymentQuestion(phone);
+    case "ORDER_REVIEW":
+      return sendDirectOrderReview(phone, state);
+    case "ORDER_REVIEW_EDIT":
+      state.step = "ORDER_REVIEW";
+      states.set(phone, state);
+      return sendDirectOrderReview(phone, state);
     case "ASK_CONTACT_PHONE":
       return sendContactPhoneQuestion(phone, state);
     case "ASK_OTHER_PHONE":
@@ -896,9 +955,10 @@ async function handleBack(phone) {
 // MENÚ PRINCIPAL
 // ---------------------------------------------------------------------------
 
-async function sendAuthorizationPrompt(phone) {
+async function sendAuthorizationPrompt(phone, pendingFirstMessage = "") {
   const state = getFreshState(phone);
   state.step = "AWAITING_DATA_CONSENT";
+  if (pendingFirstMessage) state.pendingFirstMessage = pendingFirstMessage;
   states.set(phone, state);
 
   await sendWhatsAppButtons(
@@ -922,16 +982,22 @@ async function sendAuthorizationPrompt(phone) {
 
 async function handleDataConsentStep(phone, text, state) {
   if (text === "auth_si" || isYes(text)) {
+    const pendingFirstMessage = state.pendingFirstMessage;
     state.dataConsent = true;
     state.step = "MAIN_MENU";
     state.cart = [];
+    delete state.pendingFirstMessage;
     states.set(phone, state);
+    if (pendingFirstMessage && isOrderIntent(pendingFirstMessage)) {
+      return beginDirectOrder(phone, pendingFirstMessage, state);
+    }
     return sendMainMenu(phone);
   }
 
   if (text === "auth_no" || isNo(text)) {
     state.dataConsent = false;
     state.step = "CONSENT_DECLINED";
+    delete state.pendingFirstMessage;
     states.set(phone, state);
     return sendTextAndReturn(
       phone,
@@ -971,6 +1037,10 @@ async function sendMainMenu(phone) {
 }
 
 async function handleMainMenuStep(phone, text, rawText, state) {
+  if (isNaturalGreeting(text)) {
+    return sendMainMenu(phone);
+  }
+
   if (text === "nav_atras") {
     return sendTextAndReturn(phone, "Ya estás en el menú principal 😊");
   }
@@ -1007,6 +1077,10 @@ async function handleMainMenuStep(phone, text, rawText, state) {
 
   if (matchesKeyword(text, CARD_KEYWORDS) || text.includes("menu")) {
     return sendCarta(phone, state);
+  }
+
+  if (isOrderIntent(rawText)) {
+    return beginDirectOrder(phone, rawText, state);
   }
 
   if (matchesKeyword(text, ORDER_KEYWORDS)) {
@@ -1056,6 +1130,118 @@ async function handleMainMenuStep(phone, text, rawText, state) {
     phone,
     `Te entiendo 😊 Para ayudarte mejor, escribe *menu* para ver las opciones.`
   );
+}
+
+function isOrderIntent(rawText) {
+  return parseDirectOrderMessage(rawText).hasOrderIntent;
+}
+
+async function beginDirectOrder(phone, rawText, state) {
+  const parsed = parseDirectOrderMessage(rawText);
+  state.directOrder = true;
+  state.deliveryMethod = "domicilio";
+  state.contactPhone = parsed.contactPhone || phone;
+  state.customerName = parsed.customerName
+    ? capitalizeWords(parsed.customerName)
+    : state.customerName;
+  state.address = parsed.address
+    ? capitalizeWords(parsed.address)
+    : state.address;
+  state.neighborhood = parsed.neighborhood || state.neighborhood;
+  state.deliveryCost = parsed.deliveryCost ?? state.deliveryCost ?? 0;
+  state.paymentMethod = parsed.paymentMethod || state.paymentMethod || null;
+  state.cart = [];
+
+  if (parsed.items.length) {
+    state.pendingDirectItems = [];
+    for (const item of parsed.items) {
+      if (item.quantity) {
+        state.cart.push({
+          product: item.product,
+          quantity: item.quantity,
+          note: null
+        });
+      } else {
+        state.pendingDirectItems.push({ product: item.product });
+      }
+    }
+  } else {
+    state.pendingDirectItems = [];
+    state.pendingDirectQuantity = parsed.quantity;
+    const foundProducts = searchDirectOrderCandidates(rawText);
+    if (foundProducts.length > 0) {
+      state.step = "PRODUCT_FOUND";
+      state.waitingForProductName = false;
+      state.foundProducts = foundProducts;
+      states.set(phone, state);
+      return sendProductSearchResults(phone, foundProducts);
+    }
+    state.step = "PRODUCT_FOUND";
+    state.waitingForProductName = true;
+    states.set(phone, state);
+    return askProductName(
+      phone,
+      state,
+      "Claro 😊 ¿Qué producto deseas pedir? Puedes escribirme también la cantidad, por ejemplo: 5 donas de chocolate."
+    );
+  }
+
+  states.set(phone, state);
+  return continueDirectOrder(phone, state);
+}
+
+function continueDirectOrder(phone, state) {
+  if (state.pendingDirectItems?.length) {
+    const nextItem = state.pendingDirectItems.shift();
+    state.pendingDirectCurrentItem = nextItem;
+    state.selectedProduct = nextItem.product;
+    state.step = "ASK_QUANTITY";
+    states.set(phone, state);
+    return sendTextAndReturn(
+      phone,
+      `¿Cuántas unidades deseas de *${nextItem.product.name}*?`
+    );
+  }
+
+  if (!state.cart?.length) {
+    state.step = "PRODUCT_FOUND";
+    state.waitingForProductName = true;
+    states.set(phone, state);
+    return askProductName(
+      phone,
+      state,
+      "¿Qué producto deseas pedir? Escríbeme el nombre y la cantidad si ya la sabes."
+    );
+  }
+
+  if (!state.customerName) {
+    state.step = "ASK_CUSTOMER_NAME";
+    states.set(phone, state);
+    return sendTextAndReturn(phone, "Para completar el pedido, ¿me regalas tu nombre completo?");
+  }
+
+  if (!state.address) {
+    state.step = "ASK_ADDRESS";
+    states.set(phone, state);
+    return sendTextAndReturn(
+      phone,
+      "¿Cuál es la dirección de entrega? Incluye calle o carrera y número."
+    );
+  }
+
+  if (!state.neighborhood) {
+    state.step = "ASK_NEIGHBORHOOD";
+    states.set(phone, state);
+    return sendTextAndReturn(phone, "¿En qué barrio queda esa dirección?");
+  }
+
+  if (!state.paymentMethod) {
+    state.step = "ASK_PAYMENT_METHOD";
+    states.set(phone, state);
+    return sendPaymentQuestion(phone);
+  }
+
+  return sendDirectOrderReview(phone, state);
 }
 
 
@@ -1256,6 +1442,21 @@ function offerProductHelp(phone, state) {
 }
 
 function selectProductAndAskQuantity(phone, state, product) {
+  if (state.directOrder) {
+    state.selectedProduct = product;
+    state.step = "ASK_QUANTITY";
+    states.set(phone, state);
+    if (state.pendingDirectQuantity) {
+      const quantity = state.pendingDirectQuantity;
+      state.pendingDirectQuantity = null;
+      return handleQuantityStep(phone, String(quantity), state);
+    }
+    return sendTextAndReturn(
+      phone,
+      `¿Cuántas unidades deseas de *${product.name}*?`
+    );
+  }
+
   state.selectedProduct = product;
   state.step = "ASK_QUANTITY";
   state.waitingForProductName = false;
@@ -1310,7 +1511,9 @@ async function handleProductFoundStep(phone, text, state) {
       return handleHumanHandoff(phone);
     }
 
-    const foundProducts = searchProducts(text);
+    const foundProducts = state.directOrder
+      ? searchDirectOrderCandidates(text)
+      : searchProducts(text);
 
     if (foundProducts.length === 0) {
       return offerProductHelp(phone, state);
@@ -1340,6 +1543,10 @@ async function handleProductFoundStep(phone, text, state) {
     }
 
     return sendTextAndReturn(phone, "Por favor elige una presentación usando la lista 😊");
+  }
+
+  if (state.directOrder) {
+    return selectProductAndAskQuantity(phone, state, selectedProduct);
   }
 
   state.selectedProduct = selectedProduct;
@@ -1375,10 +1582,20 @@ async function sendProductSearchResults(phone, foundProducts) {
 // ---------------------------------------------------------------------------
 
 async function handleQuantityStep(phone, text, state) {
-  const quantity = Number(text);
+  const quantity = Number(text) || (state.directOrder ? parseOrderQuantity(text) : 0);
 
   if (!Number.isInteger(quantity) || quantity < 1) {
     return sendTextAndReturn(phone, "Por favor dime cuántas unidades deseas. Ejemplo: 1, 2, 3...\n\n_Escribe \"atrás\" para volver._");
+  }
+
+  if (state.directOrder) {
+    if (state.pendingDirectCurrentItem) {
+      delete state.pendingDirectCurrentItem;
+    }
+    addProductToCart(state, state.selectedProduct, quantity, null);
+    state.pendingQuantity = null;
+    states.set(phone, state);
+    return continueDirectOrder(phone, state);
   }
 
   state.pendingQuantity = quantity;
@@ -1550,6 +1767,10 @@ function handleCustomerNameStep(phone, rawText, state) {
   state.customerName = capitalizeWords(name);
   state.deliveryMethod = "domicilio";
   state.deliveryCost = 0;
+  if (state.directOrder) {
+    states.set(phone, state);
+    return continueDirectOrder(phone, state);
+  }
   state.step = "ASK_ADDRESS";
   states.set(phone, state);
 
@@ -1596,6 +1817,10 @@ function handleAddressStep(phone, rawText, state) {
   }
 
   state.address = capitalizeWords(address);
+  if (state.directOrder) {
+    states.set(phone, state);
+    return continueDirectOrder(phone, state);
+  }
   state.step = "ASK_NEIGHBORHOOD";
   states.set(phone, state);
 
@@ -1631,6 +1856,10 @@ async function handleNeighborhoodStep(phone, rawText, state) {
       const selectedZone = getZonaByBarrio(selectedCandidate);
       state.zona = selectedZone.zona;
       state.deliveryCost = selectedZone.precio;
+      if (state.directOrder) {
+        states.set(phone, state);
+        return continueDirectOrder(phone, state);
+      }
       state.step = "ASK_CONTACT_PHONE";
       states.set(phone, state);
       return sendContactPhoneQuestion(phone, state);
@@ -1690,6 +1919,11 @@ async function handleNeighborhoodStep(phone, rawText, state) {
 
   state.step = "ASK_CONTACT_PHONE";
   states.set(phone, state);
+
+  if (state.directOrder) {
+    state.contactPhone = state.contactPhone || phone;
+    return continueDirectOrder(phone, state);
+  }
 
   return sendContactPhoneQuestion(phone, state);
 }
@@ -1781,6 +2015,10 @@ function handleOtherPhoneStep(phone, rawText, state) {
 
   state.contactPhone = contactPhone;
   console.log("📞 Teléfono de contacto guardado.");
+  if (state.directOrder) {
+    states.set(phone, state);
+    return continueDirectOrder(phone, state);
+  }
   state.step = "ASK_PAYMENT_METHOD";
   states.set(phone, state);
 
@@ -1822,9 +2060,105 @@ async function handlePaymentMethodStep(phone, text, state) {
   }
 
   state.paymentMethod = paymentMethod;
+  states.set(phone, state);
+  if (state.directOrder) {
+    return sendDirectOrderReview(phone, state);
+  }
+
+  return registerOrder(phone, state);
+}
+
+async function sendDirectOrderReview(phone, state) {
+  calculateCartTotals(state);
+  state.step = "ORDER_REVIEW";
+  states.set(phone, state);
+  await sendWhatsAppButtons(
+    phone,
+    `Revisa tu pedido antes de registrarlo:\n\n${buildCartSummary(state)}\n\n` +
+      `👤 Nombre: ${state.customerName}\n📞 Teléfono: ${formatPhoneForDisplay(state.contactPhone)}\n` +
+      `🏠 Dirección: ${state.address}\n📍 Barrio: ${state.neighborhood}\n` +
+      `💵 Pago: ${state.paymentMethod}\n\n¿Está todo correcto?`,
+    [
+      { id: "confirm_direct_order", title: "Sí, registrar pedido" },
+      { id: "edit_direct_order", title: "No, corregir" }
+    ],
+    "Confirmar pedido"
+  );
+  return "resumen de pedido directo enviado";
+}
+
+async function handleOrderReviewStep(phone, text, state) {
+  if (text === "confirm_direct_order" || isYes(text)) {
+    return registerOrder(phone, state);
+  }
+
+  if (text === "edit_direct_order" || isNo(text)) {
+    state.step = "ORDER_REVIEW_EDIT";
+    states.set(phone, state);
+    return sendTextAndReturn(
+      phone,
+      "Dime qué deseas corregir. Puedes escribir la dirección, barrio, nombre, teléfono o el producto junto con su cantidad."
+    );
+  }
+
+  return sendDirectOrderReview(phone, state);
+}
+
+async function handleOrderReviewEditStep(phone, rawText, state) {
+  const parsed = parseDirectOrderMessage(rawText);
+  let updated = false;
+
+  if (parsed.customerName) {
+    state.customerName = capitalizeWords(parsed.customerName);
+    updated = true;
+  }
+  if (parsed.address) {
+    state.address = capitalizeWords(parsed.address);
+    updated = true;
+  }
+  if (parsed.neighborhood) {
+    state.neighborhood = parsed.neighborhood;
+    state.deliveryCost = parsed.deliveryCost;
+    updated = true;
+  }
+  if (parsed.contactPhone) {
+    state.contactPhone = parsed.contactPhone;
+    updated = true;
+  }
+  if (parsed.paymentMethod) {
+    state.paymentMethod = parsed.paymentMethod;
+    updated = true;
+  }
+  if (parsed.items.length) {
+    state.cart = [];
+    state.pendingDirectItems = [];
+    delete state.pendingDirectCurrentItem;
+    delete state.pendingDirectQuantity;
+    for (const item of parsed.items) {
+      if (item.quantity) {
+        state.cart.push({ product: item.product, quantity: item.quantity, note: null });
+      } else {
+        state.pendingDirectItems.push({ product: item.product });
+      }
+    }
+    updated = true;
+  }
+
+  if (!updated) {
+    return sendTextAndReturn(
+      phone,
+      "No logré identificar qué dato cambiar. Escribe el producto y cantidad, el nombre, dirección, barrio, teléfono o método de pago."
+    );
+  }
+
+  states.set(phone, state);
+  return continueDirectOrder(phone, state);
+}
+
+async function registerOrder(phone, state) {
+  const paymentMethod = state.paymentMethod;
   state.step = "ORDER_CONFIRMED";
   states.set(phone, state);
-
   calculateCartTotals(state);
 
   const orderPayload = {
