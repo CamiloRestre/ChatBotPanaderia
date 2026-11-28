@@ -16,7 +16,11 @@ import {
   NAVIGATION_TARGETS,
   getProductById
 } from "../data/products.js";
-import { getZonaByBarrio, getZonaByDistancia } from "../data/domicilio.js";
+import {
+  getZonaByBarrio,
+  getZonaByDistancia,
+  resolveBarrio
+} from "../data/domicilio.js";
 import { calcularDistancia, geocodificarDireccion, PANADERIA_ADDRESS } from "../config/googleMaps.js";
 import { getAiSalesResponse } from "./ai.js";
 import { notifyMake } from "./notify.js";
@@ -113,7 +117,7 @@ const NEGATIVE_KNOWLEDGE = ["no tengo", "no manejamos", "no vendemos", "no hacem
 const ADVANCED_FLOW_STEPS = new Set([
   "CATEGORY_SELECTED", "PRODUCT_LIST_SHOWN", "PRODUCT_FOUND", "ASK_QUANTITY", "ASK_NOTE",
   "ASK_NOTE_TEXT", "ASK_ADD_MORE", "ASK_CUSTOMER_NAME", "ASK_PHONE", "ASK_ADDRESS",
-  "ASK_DELIVERY_METHOD", "ASK_NEIGHBORHOOD", "ASK_CONTACT_PHONE", "ASK_OTHER_PHONE",
+  "ASK_NEIGHBORHOOD", "ASK_CONTACT_PHONE", "ASK_OTHER_PHONE",
   "OUT_OF_COVERAGE",
   "ASK_PAYMENT_METHOD",
   "ASK_RECO_CATEGORY", "ASK_RECO_MOOD",
@@ -297,8 +301,7 @@ const STEPS_HISTORY = {
   ASK_ADD_MORE: "ASK_NOTE",
   ASK_CUSTOMER_NAME: "ASK_ADD_MORE",
   ASK_PHONE: "ASK_CUSTOMER_NAME",
-  ASK_DELIVERY_METHOD: "ASK_CUSTOMER_NAME",
-  ASK_ADDRESS: "ASK_DELIVERY_METHOD",
+  ASK_ADDRESS: "ASK_CUSTOMER_NAME",
   ASK_NEIGHBORHOOD: "ASK_ADDRESS",
   OUT_OF_COVERAGE: "ASK_NEIGHBORHOOD",
   ASK_CONTACT_PHONE: "ASK_NEIGHBORHOOD",
@@ -527,9 +530,6 @@ export async function handleIncomingMessage(phone, message, messageType = "text"
     case "ASK_PHONE":
       return handlePhoneStep(phone, text, rawText, state);
 
-    case "ASK_DELIVERY_METHOD":
-      return handleDeliveryMethodStep(phone, text, state);
-
     case "ASK_ADDRESS":
       return handleAddressStep(phone, rawText, state);
 
@@ -537,7 +537,7 @@ export async function handleIncomingMessage(phone, message, messageType = "text"
       return handleNeighborhoodStep(phone, rawText, state);
 
     case "OUT_OF_COVERAGE":
-      return handleOutOfCoverageStep(phone, text, state);
+      return handleOutOfCoverageStep(phone, text);
 
     case "ASK_CONTACT_PHONE":
       return handleContactPhoneStep(phone, text, state);
@@ -771,8 +771,6 @@ function resendStepPrompt(phone, state) {
       return sendTextAndReturn(phone, "¿Me regalas tu nombre completo, por favor?");
     case "ASK_PHONE":
       return sendTextAndReturn(phone, "¿A qué número te podemos llamar?");
-    case "ASK_DELIVERY_METHOD":
-      return sendDeliveryMethodQuestion(phone);
     case "ASK_ADDRESS":
       return sendTextAndReturn(phone, "¿Cuál es la dirección de entrega?");
     case "ASK_NEIGHBORHOOD":
@@ -868,9 +866,6 @@ async function handleBack(phone) {
 
     case "ASK_PHONE":
       return sendTextAndReturn(phone, "¿A qué número te podemos llamar?");
-    case "ASK_DELIVERY_METHOD":
-      return sendDeliveryMethodQuestion(phone);
-
     case "ASK_ADDRESS":
       return sendTextAndReturn(phone, "¿Cuál es la dirección de entrega?");
 
@@ -1504,9 +1499,7 @@ function buildCartSummary(state) {
     return `🛒 Tu pedido:\n\n${cartLines}\n\nSubtotal: ${formatPrice(state.subtotal)}`;
   }
 
-  const deliveryLine = state.deliveryMethod === "domicilio"
-    ? `Domicilio: ${formatPrice(state.deliveryCost)}`
-    : "Entrega: Recoger en la panadería";
+  const deliveryLine = `Domicilio: ${formatPrice(state.deliveryCost)}`;
 
   return `🛒 Tu pedido:\n\n${cartLines}\n\nSubtotal: ${formatPrice(state.subtotal)}\n${deliveryLine}\nTotal: ${formatPrice(state.totalPrice)}`;
 }
@@ -1523,47 +1516,15 @@ function handleCustomerNameStep(phone, rawText, state) {
   }
 
   state.customerName = capitalizeWords(name);
-  state.step = "ASK_DELIVERY_METHOD";
+  state.deliveryMethod = "domicilio";
+  state.deliveryCost = 0;
+  state.step = "ASK_ADDRESS";
   states.set(phone, state);
 
-  return sendDeliveryMethodQuestion(phone);
-}
-
-async function sendDeliveryMethodQuestion(phone) {
-  await sendWhatsAppButtons(
+  return sendTextAndReturn(
     phone,
-    "¿Cómo deseas recibir tu pedido?",
-    [
-      { id: "delivery_pickup", title: "Recoger en panadería" },
-      { id: "delivery_home", title: "Domicilio" }
-    ],
-    "🚚 Método de entrega"
+    `Gracias, ${state.customerName} 😊\n\nDime la *dirección de entrega* (calle, carrera, número, torre, apto, etc.):\n\nEjemplo: Calle 10 # 20-30, Torre 2, Apto 301\n\n_Escribe "atrás" para volver._`
   );
-  return "pregunta de entrega enviada";
-}
-
-function handleDeliveryMethodStep(phone, text, state) {
-  if (text === "delivery_pickup") {
-    state.deliveryMethod = "recoger";
-    state.deliveryCost = 0;
-    delete state.zona;
-    state.step = "ASK_PAYMENT_METHOD";
-    states.set(phone, state);
-    return sendPaymentQuestion(phone);
-  }
-
-  if (text === "delivery_home") {
-    state.deliveryMethod = "domicilio";
-    state.deliveryCost = 0;
-    state.step = "ASK_ADDRESS";
-    states.set(phone, state);
-    return sendTextAndReturn(
-      phone,
-      `Gracias, ${state.customerName} 😊\n\nDime la *dirección de entrega* (calle, carrera, número, torre, apto, etc.):\n\nEjemplo: Calle 10 # 20-30, Torre 2, Apto 301\n\n_Escribe "atrás" para volver._`
-    );
-  }
-
-  return sendDeliveryMethodQuestion(phone);
 }
 
 function handlePhoneStep(phone, text, rawText, state) {
@@ -1615,6 +1576,37 @@ function handleAddressStep(phone, rawText, state) {
 async function handleNeighborhoodStep(phone, rawText, state) {
   const neighborhood = rawText.trim();
 
+  if (state.pendingNeighborhoodCandidates?.length) {
+    const choice = normalize(neighborhood);
+    const choiceIndex = {
+      "1": 0, primero: 0, primera: 0, "el primero": 0, "la primera": 0,
+      "2": 1, segundo: 1, segunda: 1, "el segundo": 1, "la segunda": 1,
+      "3": 2, tercero: 2, tercera: 2, "el tercero": 2, "la tercera": 2,
+      "4": 3, cuarto: 3, cuarta: 3, "el cuarto": 3, "la cuarta": 3,
+      "5": 4, quinto: 4, quinta: 4, "el quinto": 4, "la quinta": 4
+    }[choice];
+    const resolvedChoice = resolveBarrio(neighborhood);
+    const selectedCandidate = Number.isInteger(choiceIndex)
+      ? state.pendingNeighborhoodCandidates[choiceIndex]
+      : resolvedChoice.status === "matched" &&
+        state.pendingNeighborhoodCandidates.includes(resolvedChoice.barrio.nombre)
+        ? resolvedChoice.barrio.nombre
+        : null;
+
+    if (selectedCandidate) {
+      state.neighborhood = selectedCandidate;
+      delete state.pendingNeighborhoodCandidates;
+      const selectedZone = getZonaByBarrio(selectedCandidate);
+      state.zona = selectedZone.zona;
+      state.deliveryCost = selectedZone.precio;
+      state.step = "ASK_CONTACT_PHONE";
+      states.set(phone, state);
+      return sendContactPhoneQuestion(phone, state);
+    }
+
+    return sendNeighborhoodClarification(phone, state.pendingNeighborhoodCandidates);
+  }
+
   if (neighborhood.length < 2 || isInvalidText(neighborhood)) {
     return sendTextAndReturn(
       phone,
@@ -1622,10 +1614,20 @@ async function handleNeighborhoodStep(phone, rawText, state) {
     );
   }
 
-  state.neighborhood = capitalizeWords(neighborhood);
+  const resolution = resolveBarrio(neighborhood, state.address);
+  if (resolution.status === "ambiguous") {
+    const candidates = resolution.candidates.map((candidate) => candidate.nombre);
+    state.pendingNeighborhoodCandidates = candidates;
+    states.set(phone, state);
+    return sendNeighborhoodClarification(phone, candidates);
+  }
 
-  const barrioZone = getZonaByBarrio(neighborhood);
+  const barrioZone = resolution.status === "matched"
+    ? getZonaByBarrio(resolution.barrio.nombre)
+    : null;
   if (barrioZone) {
+    state.neighborhood = barrioZone.barrio;
+    delete state.pendingNeighborhoodCandidates;
     state.zona = barrioZone.zona;
     state.deliveryCost = barrioZone.precio;
   } else {
@@ -1637,12 +1639,18 @@ async function handleNeighborhoodStep(phone, rawText, state) {
       ? null
       : getZonaByDistancia(distanceMeters);
 
+    if (!distanceZone && distanceMeters === null) {
+      return sendNeighborhoodNotFound(phone);
+    }
+
     if (!distanceZone) {
       state.step = "OUT_OF_COVERAGE";
       states.set(phone, state);
       return sendOutOfCoverageQuestion(phone);
     }
 
+    state.neighborhood = capitalizeWords(neighborhood);
+    delete state.pendingNeighborhoodCandidates;
     state.zona = distanceZone.zona;
     state.deliveryCost = distanceZone.precio;
     state.deliveryDistanceMeters = distanceMeters;
@@ -1654,12 +1662,30 @@ async function handleNeighborhoodStep(phone, rawText, state) {
   return sendContactPhoneQuestion(phone, state);
 }
 
+function sendNeighborhoodClarification(phone, candidates) {
+  const names = candidates.slice(0, 5);
+  const options = names
+    .map((name, index) => `${index + 1}. ${name}`)
+    .join("\n");
+  const prompt = names.length === 2
+    ? `¿Te refieres a ${names[0]} o ${names[1]}?`
+    : `Encontré varias opciones. ¿Cuál de estos barrios quieres indicar?\n\n${options}\n\nEscríbeme el nombre completo o el número de la opción.`;
+
+  return sendTextAndReturn(phone, `${prompt}\n\n_Escribe "atrás" para volver._`);
+}
+
+function sendNeighborhoodNotFound(phone) {
+  return sendTextAndReturn(
+    phone,
+    "Disculpa, ¿podrías confirmarme el nombre del barrio para consultar correctamente el valor del domicilio?\n\n_Escribe \"atrás\" para volver._"
+  );
+}
+
 async function sendOutOfCoverageQuestion(phone) {
   await sendWhatsAppButtons(
     phone,
     "Lo sentimos 😔 Por ahora no tenemos cobertura de domicilio en tu zona. Solo hacemos domicilios dentro del casco urbano de Tuluá (hasta 4 km).\n\n¿Qué deseas hacer?",
     [
-      { id: "delivery_pickup", title: "Recoger en panadería" },
       { id: "cancel_order", title: "Cancelar pedido" }
     ],
     "Fuera de cobertura"
@@ -1667,16 +1693,7 @@ async function sendOutOfCoverageQuestion(phone) {
   return "opciones de cobertura enviadas";
 }
 
-function handleOutOfCoverageStep(phone, text, state) {
-  if (text === "delivery_pickup") {
-    state.deliveryMethod = "recoger";
-    state.deliveryCost = 0;
-    delete state.zona;
-    state.step = "ASK_PAYMENT_METHOD";
-    states.set(phone, state);
-    return sendPaymentQuestion(phone);
-  }
-
+function handleOutOfCoverageStep(phone, text) {
   if (text === "cancel_order") {
     getFreshState(phone);
     return sendMainMenu(phone);
@@ -1817,9 +1834,7 @@ async function handlePaymentMethodStep(phone, text, state) {
         cliente: state.customerName,
         telefono: state.contactPhone || phone,
         deliveryMethod: state.deliveryMethod,
-        direccion: state.deliveryMethod === "domicilio"
-          ? state.address
-          : "Recoger en panadería",
+        direccion: state.address,
         referencia: state.neighborhood || "",
         neighborhood: state.neighborhood || "",
         productos: state.cart.map((item) => ({
@@ -1856,7 +1871,7 @@ async function handlePaymentMethodStep(phone, text, state) {
 
   return sendTextAndReturn(
     phone,
-    `Listo, ${state.customerName} ✅ Tu pedido quedó registrado:\n\n${buildCartSummary(state)}\n\n📋 *Datos de entrega*\n👤 Nombre: ${state.customerName}\n${state.deliveryMethod === "domicilio" ? `📞 Llamar al: ${state.contactPhone}\n🏠 Dirección: ${state.address}\n📍 Barrio: ${state.neighborhood}\n` : "🚶 Entrega: Recoger en la panadería\n"}\n\n${paymentLine}\n\nGracias por preferir a ${BAKERY_NAME} 🥐`
+    `Listo, ${state.customerName} ✅ Tu pedido quedó registrado:\n\n${buildCartSummary(state)}\n\n📋 *Datos de entrega a domicilio*\n👤 Nombre: ${state.customerName}\n📞 Llamar al: ${state.contactPhone}\n🏠 Dirección: ${state.address}\n📍 Barrio: ${state.neighborhood}\n\n${paymentLine}\n\nGracias por preferir a ${BAKERY_NAME} 🥐`
   );
 }
 

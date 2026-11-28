@@ -6,7 +6,8 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "validate:menu": "node scripts/validate-menu.js"
+    "validate:menu": "node scripts/validate-menu.js",
+    "test:delivery": "node --test scripts/test-delivery.js"
   },
   "engines": {
     "node": ">=18"
