@@ -1820,7 +1820,7 @@ async function handlePaymentMethodStep(phone, text, state) {
 
   try {
     const renderUrl = (
-      process.env.RENDER_URL || "https://chatbotpanaderia.onrender.com"
+      process.env.RENDER_URL || "https://chatbotpanaderia-5ytr.onrender.com"
     ).replace(/\/+$/, "");
     const printResponse = await fetch(`${renderUrl}/pedidos`, {
       method: "POST",
@@ -1859,7 +1859,13 @@ async function handlePaymentMethodStep(phone, text, state) {
         responseBody
       );
     } else {
-      console.log("🖨️ Pedido enviado a la cola de impresión.");
+      const queueResult = await printResponse.json();
+      console.log(
+        "🖨️ Pedido enviado a la cola de impresión:",
+        queueResult.pedido?.numero || "sin número",
+        "id:",
+        queueResult.pedido?.id || "sin id"
+      );
     }
   } catch (error) {
     console.error("❌ Error de red al enviar pedido a impresión:", error.message);

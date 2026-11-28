@@ -32,22 +32,25 @@ Proyecto desarrollado para Panadería Molinos.
 
 ## Impresión automática de comandas a domicilio
 
-La cola de impresión usa el flujo `Make -> Render -> agente Windows -> impresora
-USB`. Render nunca intenta acceder a la impresora local: el agente consulta la
-cola cada cinco segundos y confirma cada pedido solo después de imprimirlo.
+La cola de impresión usa el flujo `chatbot -> Render -> agente Windows ->
+impresora USB`. El chatbot crea automáticamente un pedido pendiente al
+confirmar el pago. Render nunca intenta acceder a la impresora local: el agente
+consulta la cola cada cinco segundos y confirma cada pedido solo después de
+imprimirlo. Make es opcional para notificaciones; no debe crear el mismo pedido
+otra vez en la cola.
 
 ### 1. Configurar el servidor en Render
 
 1. En Render crea o usa el servicio Web existente apuntando a este repositorio.
    El comando de inicio es `npm start`.
 2. Agrega las variables `API_TOKEN` y `ORDERS_DATA_DIR` en Environment. Usa un
-   token largo y aleatorio; el mismo token se usará en Make y en Windows.
+   token largo y aleatorio; el mismo token se usará en el chatbot y en Windows.
 3. Para no perder la cola cuando el servicio se reinicie, agrega un Persistent
    Disk de Render montado en `/var/data` y configura
    `ORDERS_DATA_DIR=/var/data`. Sin un disco persistente, el archivo local de
    Render puede desaparecer al reiniciar o desplegar.
 4. El endpoint público será, por ejemplo,
-   `https://panaderia-bot.onrender.com`.
+   `https://chatbotpanaderia-5ytr.onrender.com`.
 
 Los tres endpoints requieren `Authorization: Bearer <API_TOKEN>`:
 
@@ -55,38 +58,12 @@ Los tres endpoints requieren `Authorization: Bearer <API_TOKEN>`:
 - `GET /pedidos/pendientes` devuelve los pedidos pendientes.
 - `POST /pedidos/:id/impreso` cambia el estado a `impreso`.
 
-### 2. Configurar Make
+### 2. Make (opcional)
 
-Al finalizar el pedido, agrega un módulo **HTTP > Make a request**:
-
-- **URL:** `https://panaderia-bot.onrender.com/pedidos`
-- **Method:** `POST`
-- **Headers:** `Authorization: Bearer EL_MISMO_API_TOKEN` y
-  `Content-Type: application/json`
-- **Body type:** `Raw`, `JSON (application/json)`
-- **Body:**
-
-```json
-{
-  "numero": "{{numero_pedido}}",
-  "fecha": "{{fecha_y_hora}}",
-  "cliente": "{{cliente}}",
-  "telefono": "{{telefono}}",
-  "direccion": "{{direccion}}",
-  "referencia": "{{referencia}}",
-  "productos": [
-    { "cantidad": "{{cantidad_1}}", "nombre": "{{producto_1}}" }
-  ],
-  "notas": "{{notas}}",
-  "metodo_pago": "{{metodo_pago}}",
-  "total": "{{total}}",
-  "paga_con": "{{paga_con}}"
-}
-```
-
-Reemplaza cada marcador por el campo correspondiente del módulo anterior. Si
-hay varios productos, agrega un objeto por producto. El `numero` debe ser
-estable para poder rastrear el pedido.
+Make se puede usar para enviar notificaciones adicionales desde el webhook. No
+configures un m?dulo que haga `POST /pedidos` al finalizar la compra: el chatbot
+ya crea directamente la comanda pendiente en la cola y un segundo POST puede
+producir impresiones duplicadas.
 
 ### 3. Instalar el agente en Windows
 
@@ -152,7 +129,7 @@ $body = @{
 } | ConvertTo-Json -Depth 5
 
 Invoke-RestMethod `
-  -Uri "https://panaderia-bot.onrender.com/pedidos" `
+  -Uri "https://chatbotpanaderia-5ytr.onrender.com/pedidos" `
   -Method Post `
   -Headers @{ Authorization = "Bearer EL_MISMO_API_TOKEN" } `
   -ContentType "application/json" `
@@ -162,7 +139,7 @@ Invoke-RestMethod `
 La misma prueba con `curl`:
 
 ```bash
-curl -X POST "https://panaderia-bot.onrender.com/pedidos" \
+curl -X POST "https://chatbotpanaderia-5ytr.onrender.com/pedidos" \
   -H "Authorization: Bearer EL_MISMO_API_TOKEN" \
   -H "Content-Type: application/json" \
   --data-raw '{
