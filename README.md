@@ -29,6 +29,109 @@ sin inventar precios.
 
 Proyecto personal en producción.
 
+## Panel administrativo de transferencias
+
+El panel privado está disponible en `/admin`. En Render Free, los pedidos,
+comprobantes y suscripciones push se guardan en Supabase para no depender del
+sistema de archivos efímero. El repositorio JSON sigue disponible para
+desarrollo local o instalaciones con almacenamiento persistente.
+
+Los pedidos en efectivo conservan su cola de impresión actual. Los pedidos por
+transferencia quedan con `estado: "pendiente_pago"` y no aparecen en
+`GET /pedidos/pendientes` hasta que el encargado confirme el pago. Al confirmar,
+el backend habilita la cola existente; el agente Windows imprime una sola vez y
+marca el pedido como impreso. La confirmación/rechazo, el usuario, la fecha y
+el historial quedan guardados con el pedido. El rechazo solicita al cliente
+un nuevo comprobante. Las imágenes se guardan en el bucket privado
+`transfer-proofs`.
+
+### Configurar Supabase para Render Free
+
+1. Crea un proyecto Supabase y, en **SQL Editor**, ejecuta el contenido de
+   `supabase/migrations/20261128000000_admin_panel.sql`. Esto crea las tablas
+   privadas y el bucket de comprobantes no público.
+2. En Render, agrega estas variables privadas en **Environment**:
+   - `DATA_BACKEND=supabase`
+   - `SUPABASE_URL`: URL del proyecto Supabase.
+   - `SUPABASE_SERVICE_ROLE_KEY`: clave `service_role` del proyecto.
+3. Configura `PUBLIC_APP_URL` con la URL HTTPS pública de Render. Puede ser la
+   misma URL configurada en `RENDER_URL`.
+4. Despliega o reinicia el servicio para que cargue las variables.
+
+La clave `SUPABASE_SERVICE_ROLE_KEY` debe configurarse únicamente en el
+servidor de Render; nunca la incluyas en el frontend, el repositorio ni en
+mensajes. El servidor usa esa clave para acceder a las tablas y al bucket
+privado. No se necesita un Persistent Disk de Render. `ORDERS_DATA_DIR` solo
+aplica cuando `DATA_BACKEND=json`; ese modo puede perder datos en Render Free.
+El servicio mantiene eventos SSE en memoria, por lo que debe ejecutarse en una
+sola instancia para que las actualizaciones en tiempo real se distribuyan a
+todos los navegadores conectados.
+
+La selección de Supabase requiere que la migración esté aplicada y que las
+tres variables (`DATA_BACKEND`, `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`)
+estén configuradas. Los pedidos existentes del archivo JSON no se copian
+automáticamente. No cambies el backend hasta migrar por separado los pedidos
+que necesites conservar o confirmar que puedes descartarlos.
+
+### Variables para el panel y las alertas
+
+Agrega en **Environment** de Render, sin guardar secretos en Git:
+
+- `ADMIN_USERNAME`: usuario para la cuenta inicial.
+- `ADMIN_PASSWORD`: contraseña larga y única para el encargado.
+- `ADMIN_SESSION_SECRET`: clave aleatoria de al menos 32 caracteres. Se puede
+  generar localmente con
+  `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`.
+- `PUBLIC_APP_URL`: URL HTTPS completa del servicio.
+- `DATA_BACKEND=supabase`, `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`: base
+  de datos y almacenamiento privado de comprobantes. No configures la clave
+  `service_role` en el cliente.
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT`: necesarios para
+  Web Push. Genera el par con `npx web-push generate-vapid-keys`; usa como
+  `VAPID_SUBJECT` un contacto `mailto:` administrado por el negocio.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
+  `SMTP_FROM` y `ADMIN_ALERT_EMAIL`: necesarios para las alertas de correo.
+  `SMTP_SECURE=true` se usa cuando el proveedor requiere TLS implícito
+  (normalmente puerto 465); para STARTTLS suele usarse puerto 587 y `false`.
+
+El encargado debe abrir `/admin` en Android, iniciar sesión y pulsar
+**Activar avisos** para registrar ese dispositivo para Web Push. El correo se
+envía al valor de `ADMIN_ALERT_EMAIL`. Sin configurar estas variables, el panel
+sigue actualizándose en tiempo real mientras está abierto, pero no se pueden
+entregar avisos push/correo en segundo plano.
+
+### WhatsApp y comprobantes
+
+La entrada de imágenes usa el endpoint protegido `/make` que ya recibe Make.
+Configura el escenario para reenviar el payload original de WhatsApp Cloud API
+a `/make` con el encabezado `x-make-secret` y conserva `from`, `id` y
+`image.id` de `messages[0]` (o la estructura original
+`entry[].changes[].value.messages[]`). El servidor descarga la imagen con
+`WHATSAPP_TOKEN`, la guarda en el bucket privado de Supabase y nunca expone el
+token al navegador. Si una persona tiene más de un pedido pendiente, puede
+incluir el número del pedido en el texto/caption de la imagen para asociarlo
+explícitamente; sin número se asigna al pedido pendiente más antiguo de ese
+WhatsApp.
+
+### API administrativa
+
+Las rutas `/api/admin/*` requieren sesión firmada en cookie `HttpOnly`,
+`SameSite=Strict`, HTTPS en producción y protección CSRF para cambios:
+
+- `POST /api/admin/login` y `POST /api/admin/logout`
+- `GET /api/admin/orders` y `GET /api/admin/orders/:id`
+- `GET /api/admin/orders/:id/proof`
+- `POST /api/admin/orders/:id/confirm-payment`
+- `POST /api/admin/orders/:id/reject-payment`
+- `POST /api/admin/orders/:id/ready`
+- `GET /api/admin/events` (SSE) y `POST /api/admin/push-subscriptions`
+
+La cuenta se administra por variables de entorno; no se crea una tabla de
+usuarios ni se guardan contraseñas en los pedidos. Antes de activar la nueva
+regla, revisa los pedidos por transferencia antiguos: los registros sin estado
+de pago no se imprimirán automáticamente ni se pueden aprobar hasta que se
+revise su comprobante.
+
 ## Tecnologías
 
 - Node.js
@@ -53,12 +156,11 @@ otra vez en la cola.
 
 1. En Render crea o usa el servicio Web existente apuntando a este repositorio.
    El comando de inicio es `npm start`.
-2. Agrega las variables `API_TOKEN` y `ORDERS_DATA_DIR` en Environment. Usa un
-   token largo y aleatorio; el mismo token se usará en el chatbot y en Windows.
-3. Para no perder la cola cuando el servicio se reinicie, agrega un Persistent
-   Disk de Render montado en `/var/data` y configura
-   `ORDERS_DATA_DIR=/var/data`. Sin un disco persistente, el archivo local de
-   Render puede desaparecer al reiniciar o desplegar.
+2. Agrega `API_TOKEN` en Environment. Usa un token largo y aleatorio; el mismo
+   token se usará en el chatbot y en Windows.
+3. Configura `DATA_BACKEND=supabase`, `SUPABASE_URL` y
+   `SUPABASE_SERVICE_ROLE_KEY` siguiendo la sección de Supabase anterior. No
+   configures `ORDERS_DATA_DIR` para producción en Render Free.
 4. El endpoint público será, por ejemplo,
    `https://chatbotpanaderia-5ytr.onrender.com`.
 

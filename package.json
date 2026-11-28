@@ -10,14 +10,20 @@
     "test:delivery": "node --test scripts/test-delivery.js",
     "test:products": "node --test scripts/test-products.js",
     "test:phone": "node --test scripts/test-phone.js",
-    "test:direct-order": "node --test scripts/test-direct-order.js scripts/test-direct-order-flow.js"
+    "test:direct-order": "node --test scripts/test-direct-order.js scripts/test-direct-order-flow.js",
+    "test:admin-orders": "node --test scripts/test-admin-orders.js",
+    "test:admin-api": "node --test scripts/test-admin-api.js",
+    "test:supabase-repositories": "node --test scripts/test-supabase-repositories.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
     "@google/genai": "^0.3.0",
+    "@supabase/supabase-js": "^2.119.2",
     "dotenv": "^16.4.5",
-    "express": "^4.19.2"
+    "express": "^4.19.2",
+    "nodemailer": "^10.6.1",
+    "web-push": "^4.0.0"
   }
 }

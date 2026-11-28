@@ -2201,6 +2201,7 @@ async function registerOrder(phone, state) {
         fecha: new Date().toISOString(),
         cliente: state.customerName,
         telefono: state.contactPhone || phone,
+        whatsapp_phone: phone,
         deliveryMethod: state.deliveryMethod,
         direccion: state.address,
         referencia: state.neighborhood || "",
@@ -2208,7 +2209,9 @@ async function registerOrder(phone, state) {
         productos: state.cart.map((item) => ({
           cantidad: item.quantity,
           nombre: item.product.name,
-          nota: item.note || ""
+          nota: item.note || "",
+          precio_unitario: item.product.price,
+          subtotal: item.subtotal
         })),
         notas: state.cart.map((item) => item.note).filter(Boolean).join(", ") || "",
         metodo_pago: state.paymentMethod,

@@ -2,19 +2,46 @@
 import crypto from "node:crypto";
 import express from "express";
 import dotenv from "dotenv";
+import path from "node:path";
 import {
   finalizeHumanAttention,
   handleIncomingMessage
 } from "./services/conversation.js";
 import {
+  confirmTransferPayment,
+  claimWhatsAppNotice,
   createOrder,
+  getAdminOrder,
+  listAdminOrders,
   listPendingOrders,
-  markOrderAsPrinted
+  markOrderAsPrinted,
+  markOrderReady,
+  markWhatsAppNotice,
+  readOrderProof,
+  receiveTransferProof,
+  rejectTransferPayment
 } from "./services/orders.js";
+import {
+  adminCookieName,
+  adminCookieOptions,
+  createAdminSession,
+  isAdminAuthConfigured,
+  verifyAdminCredentials,
+  verifyAdminSession
+} from "./services/admin-auth.js";
+import {
+  getAdminNotificationConfig,
+  notifyAdminTransfer,
+  registerAdminPushSubscription
+} from "./services/admin-notifications.js";
+import { publishAdminEvent, subscribeAdminEvents } from "./services/admin-events.js";
+import { downloadWhatsAppImage } from "./services/whatsapp-media.js";
+import { sendWhatsAppMessage } from "./config/whatsapp.js";
 
 dotenv.config({ override: true });
 
 const app = express();
+app.set("trust proxy", 1);
 
 const processedMessageIds = new Map();
 const MESSAGE_ID_TTL_MS = 24 * 60 * 60 * 1000;
@@ -114,6 +141,108 @@ function hasValidMakeSecret(req) {
   );
 }
 
+function getCookie(req, name) {
+  const cookies = String(req.headers.cookie || "").split(";");
+  const cookie = cookies.map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
+  if (!cookie) return "";
+  try {
+    return decodeURIComponent(cookie.slice(name.length + 1));
+  } catch {
+    return "";
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (!isAdminAuthConfigured()) {
+    return res.status(503).json({
+      ok: false,
+      error: "El acceso administrativo no está configurado en el servidor."
+    });
+  }
+  const session = verifyAdminSession(getCookie(req, adminCookieName()));
+  if (!session) {
+    return res.status(401).json({ ok: false, error: "Sesión administrativa requerida." });
+  }
+  req.adminSession = session;
+  return next();
+}
+
+function requireAdminCsrf(req, res, next) {
+  const provided = String(req.get("x-csrf-token") || "");
+  const expected = String(req.adminSession?.csrf || "");
+  const providedBuffer = Buffer.from(provided);
+  const expectedBuffer = Buffer.from(expected);
+  if (
+    !expected ||
+    providedBuffer.length !== expectedBuffer.length ||
+    !crypto.timingSafeEqual(providedBuffer, expectedBuffer)
+  ) {
+    return res.status(403).json({ ok: false, error: "Token CSRF inválido." });
+  }
+  return next();
+}
+
+function safeOrder(order) {
+  if (!order) return null;
+  const { comprobante, ...safe } = order;
+  return {
+    ...safe,
+    comprobante: comprobante ? {
+      mime_type: comprobante.mime_type,
+      size: comprobante.size,
+      recibido_en: comprobante.recibido_en,
+      caption: comprobante.caption,
+      url: `/api/admin/orders/${encodeURIComponent(order.id)}/proof`
+    } : null
+  };
+}
+
+function orderCounts(orders) {
+  return {
+    pendingPayment: orders.filter((order) =>
+      !order.payment_confirmed &&
+      ["pendiente", "comprobante_recibido", "rechazado"].includes(order.payment_status)
+    ).length,
+    preparing: orders.filter((order) => order.estado_pedido === "en_preparacion").length,
+    ready: orders.filter((order) => order.estado_pedido === "listo").length
+  };
+}
+
+async function handleInboundImage(phone, image) {
+  if (!image?.id) {
+    await sendWhatsAppMessage(phone, "No pude leer el comprobante. Por favor, envía la imagen nuevamente.");
+    return { ok: false, reason: "missing_media_id" };
+  }
+
+  try {
+    const proof = await downloadWhatsAppImage(image.id, image.caption || "");
+    const orderNumber = String(image.caption || "").match(/(?:pedido|#)\s*([A-Z0-9-]+)/i)?.[1];
+    const result = await receiveTransferProof(phone, proof, orderNumber);
+    if (result.status === "not_found") {
+      await sendWhatsAppMessage(
+        phone,
+        "No encontré un pedido pendiente de transferencia asociado a este número. Verifica el número del pedido o comunícate con el personal."
+      );
+      return { ok: false, reason: "no_pending_transfer" };
+    }
+
+    publishAdminEvent("proof_received", result.order.id);
+    await notifyAdminTransfer(result.order, true);
+    await sendWhatsAppMessage(
+      phone,
+      `✅ Recibimos el comprobante del pedido #${result.order.numero}. El personal lo revisará y te confirmará el pago.`
+    );
+    return { ok: true, orderId: result.order.id };
+  } catch (error) {
+    console.error("❌ No se pudo guardar el comprobante de transferencia:", error.message);
+    await sendWhatsAppMessage(
+      phone,
+      "No pudimos guardar la imagen del comprobante. Intenta enviarla de nuevo o comunícate con el personal."
+    );
+    return { ok: false, reason: "proof_processing_failed" };
+  }
+}
+
 function extractMakeFinalization(payload) {
   const data = payload?.data || {};
   const phone =
@@ -149,6 +278,12 @@ app.get("/health", (_req, res) => {
 app.post("/pedidos", requireApiToken, async (req, res) => {
   try {
     const order = await createOrder(req.body);
+    if (order.payment_status === "pendiente") {
+      publishAdminEvent("transfer_created", order.id);
+      void notifyAdminTransfer(order, false).catch((error) => {
+        console.error("❌ No se pudo enviar el aviso de nuevo pedido:", error.message);
+      });
+    }
     return res.status(201).json({ ok: true, pedido: order });
   } catch (error) {
     const statusCode = error.statusCode || 500;
@@ -176,10 +311,279 @@ app.post("/pedidos/:id/impreso", requireApiToken, async (req, res) => {
     if (!order) {
       return res.status(404).json({ ok: false, error: "Pedido no encontrado." });
     }
+    if (order.error) {
+      return res.status(order.statusCode).json({ ok: false, error: order.error });
+    }
+    if (order.payment_confirmed) publishAdminEvent("order_printed", order.id);
     return res.status(200).json({ ok: true, pedido: order });
   } catch (error) {
     console.error("❌ Error marcando pedido como impreso:", error.message);
     return res.status(500).json({ ok: false, error: "No se pudo marcar el pedido." });
+  }
+});
+
+app.use("/api/admin", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  return next();
+});
+
+const loginAttempts = new Map();
+const LOGIN_ATTEMPT_LIMIT = 8;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
+app.post("/api/admin/login", (req, res) => {
+  if (!isAdminAuthConfigured()) {
+    return res.status(503).json({
+      ok: false,
+      error: "Configura ADMIN_USERNAME, ADMIN_PASSWORD y ADMIN_SESSION_SECRET."
+    });
+  }
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+  const attempt = loginAttempts.get(ip);
+  if (attempt?.lockedUntil > Date.now()) {
+    return res.status(429).json({ ok: false, error: "Demasiados intentos. Espera 15 minutos." });
+  }
+
+  const username = String(req.body?.username || "");
+  const password = String(req.body?.password || "");
+  if (!verifyAdminCredentials(username, password)) {
+    const failures = (attempt?.failures || 0) + 1;
+    loginAttempts.set(ip, {
+      failures,
+      lockedUntil: failures >= LOGIN_ATTEMPT_LIMIT ? Date.now() + LOGIN_LOCK_MS : 0
+    });
+    return res.status(401).json({ ok: false, error: "Usuario o contraseña incorrectos." });
+  }
+
+  loginAttempts.delete(ip);
+  const session = createAdminSession(username);
+  res.setHeader(
+    "Set-Cookie",
+    `${adminCookieName()}=${encodeURIComponent(session.token)}; ${adminCookieOptions(req.secure)}`
+  );
+  return res.json({ ok: true });
+});
+
+app.get("/api/admin/session", requireAdmin, (req, res) => {
+  return res.json({
+    ok: true,
+    username: req.adminSession.username,
+    csrf: req.adminSession.csrf,
+    notifications: getAdminNotificationConfig()
+  });
+});
+
+app.post("/api/admin/logout", requireAdmin, requireAdminCsrf, (req, res) => {
+  res.setHeader(
+    "Set-Cookie",
+    `${adminCookieName()}=; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=0;${req.secure ? " Secure" : ""}`
+  );
+  return res.json({ ok: true });
+});
+
+app.get("/api/admin/orders", requireAdmin, async (_req, res) => {
+  try {
+    const orders = await listAdminOrders();
+    return res.json({
+      ok: true,
+      counts: orderCounts(orders),
+      orders: orders.map(safeOrder)
+    });
+  } catch (error) {
+    console.error("❌ Error leyendo pedidos para el panel:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudieron leer los pedidos." });
+  }
+});
+
+app.get("/api/admin/orders/:id", requireAdmin, async (req, res) => {
+  try {
+    const order = await getAdminOrder(req.params.id);
+    if (!order) return res.status(404).json({ ok: false, error: "Pedido no encontrado." });
+    return res.json({ ok: true, order: safeOrder(order) });
+  } catch (error) {
+    console.error("❌ Error leyendo el pedido administrativo:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudo leer el pedido." });
+  }
+});
+
+app.get("/api/admin/orders/:id/proof", requireAdmin, async (req, res) => {
+  try {
+    const proof = await readOrderProof(req.params.id);
+    if (!proof) return res.status(404).json({ ok: false, error: "Comprobante no encontrado." });
+    res.setHeader("Content-Type", proof.order.comprobante.mime_type);
+    res.setHeader("Content-Length", proof.content.length);
+    res.setHeader("Content-Disposition", "inline");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.send(proof.content);
+  } catch (error) {
+    console.error("❌ Error leyendo comprobante:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudo leer el comprobante." });
+  }
+});
+
+app.post("/api/admin/orders/:id/confirm-payment", requireAdmin, requireAdminCsrf, async (req, res) => {
+  try {
+    const result = await confirmTransferPayment(req.params.id, req.adminSession.username);
+    if (!result) return res.status(404).json({ ok: false, error: "Pedido no encontrado." });
+    if (result.error) {
+      return res.status(result.statusCode).json({ ok: false, error: result.error });
+    }
+
+    if (!result.alreadyConfirmed) {
+      publishAdminEvent("payment_confirmed", result.order.id);
+    }
+    const noticeClaim = await claimWhatsAppNotice(result.order.id, "whatsapp_confirmation");
+    if (noticeClaim?.claimed) {
+      const message = [
+        "✅ Pago confirmado.",
+        "Hemos verificado correctamente tu transferencia.",
+        "Tu pedido ha sido confirmado y ya se encuentra en proceso de preparación.",
+        "Te estaremos informando cuando esté listo para entrega."
+      ].join("\n\n");
+      const response = await sendWhatsAppMessage(
+        result.order.whatsapp_phone || result.order.telefono,
+        message
+      );
+      const sent = Boolean(response?.messages?.length);
+      await markWhatsAppNotice(
+        result.order.id,
+        "whatsapp_confirmation",
+        sent ? "enviado" : "fallido"
+      );
+      if (!sent) console.error(`❌ No se pudo enviar la confirmación al cliente del pedido ${result.order.numero}.`);
+    }
+    const currentOrder = await getAdminOrder(result.order.id);
+    return res.json({
+      ok: true,
+      alreadyConfirmed: result.alreadyConfirmed,
+      whatsappSent: currentOrder.whatsapp_confirmation_status === "enviado",
+      order: safeOrder(currentOrder)
+    });
+  } catch (error) {
+    console.error("❌ Error confirmando pago:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudo confirmar el pago." });
+  }
+});
+
+app.post("/api/admin/orders/:id/reject-payment", requireAdmin, requireAdminCsrf, async (req, res) => {
+  try {
+    const reason = String(req.body?.reason || "").trim();
+    const result = await rejectTransferPayment(req.params.id, req.adminSession.username, reason);
+    if (!result) return res.status(404).json({ ok: false, error: "Pedido no encontrado." });
+    if (result.error) {
+      return res.status(result.statusCode).json({ ok: false, error: result.error });
+    }
+    if (!result.alreadyRejected) {
+      publishAdminEvent("payment_rejected", result.order.id);
+    }
+
+    const noticeClaim = await claimWhatsAppNotice(result.order.id, "whatsapp_rejection");
+    if (noticeClaim?.claimed) {
+      const reasonLine = reason ? `\nMotivo: ${reason}` : "";
+      const response = await sendWhatsAppMessage(
+        result.order.whatsapp_phone || result.order.telefono,
+        `No logramos validar el comprobante del pedido #${result.order.numero}.${reasonLine}\n\nPor favor, realiza el envío nuevamente con una imagen clara donde se vean el valor y la fecha.`
+      );
+      const sent = Boolean(response?.messages?.length);
+      await markWhatsAppNotice(
+        result.order.id,
+        "whatsapp_rejection",
+        sent ? "enviado" : "fallido"
+      );
+      if (!sent) console.error(`❌ No se pudo avisar al cliente del rechazo del pedido ${result.order.numero}.`);
+    }
+    return res.json({
+      ok: true,
+      alreadyRejected: result.alreadyRejected,
+      order: safeOrder(await getAdminOrder(result.order.id))
+    });
+  } catch (error) {
+    console.error("❌ Error rechazando pago:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudo rechazar el pago." });
+  }
+});
+
+app.post("/api/admin/orders/:id/ready", requireAdmin, requireAdminCsrf, async (req, res) => {
+  try {
+    const result = await markOrderReady(req.params.id, req.adminSession.username);
+    if (!result) return res.status(404).json({ ok: false, error: "Pedido no encontrado." });
+    if (result.error) {
+      return res.status(result.statusCode).json({ ok: false, error: result.error });
+    }
+    if (!result.alreadyReady) publishAdminEvent("order_ready", result.id);
+    const noticeClaim = await claimWhatsAppNotice(result.id, "whatsapp_ready");
+    if (noticeClaim?.claimed) {
+      const response = await sendWhatsAppMessage(
+        result.whatsapp_phone || result.telefono,
+        `🎉 Tu pedido #${result.numero} está listo para la entrega. Gracias por preferir a Panadería Molinos.`
+      );
+      const sent = Boolean(response?.messages?.length);
+      await markWhatsAppNotice(result.id, "whatsapp_ready", sent ? "enviado" : "fallido");
+      if (!sent) console.error(`❌ No se pudo avisar al cliente que el pedido ${result.numero} está listo.`);
+    }
+    const currentOrder = await getAdminOrder(result.id);
+    return res.json({
+      ok: true,
+      alreadyReady: Boolean(result.alreadyReady),
+      whatsappSent: currentOrder.whatsapp_ready_status === "enviado",
+      order: safeOrder(currentOrder)
+    });
+  } catch (error) {
+    console.error("❌ Error marcando pedido listo:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudo actualizar el pedido." });
+  }
+});
+
+app.get("/api/admin/events", requireAdmin, (req, res) => {
+  res.set({
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no"
+  });
+  res.flushHeaders();
+  res.write("event: connected\ndata: {}\n\n");
+  const unsubscribe = subscribeAdminEvents((event) => {
+    res.write(`event: update\ndata: ${JSON.stringify(event)}\n\n`);
+  });
+  const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), 25000);
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  });
+});
+
+app.post("/api/admin/push-subscriptions", requireAdmin, requireAdminCsrf, async (req, res) => {
+  const subscription = req.body;
+  let endpoint;
+  try {
+    endpoint = new URL(subscription?.endpoint);
+  } catch {
+    return res.status(400).json({ ok: false, error: "Endpoint de suscripción inválido." });
+  }
+  const allowedPushHost = endpoint.hostname === "fcm.googleapis.com" ||
+    endpoint.hostname === "updates.push.services.mozilla.com" ||
+    endpoint.hostname.endsWith(".push.apple.com");
+  if (
+    !subscription ||
+    typeof subscription.endpoint !== "string" ||
+    subscription.endpoint.length > 2048 ||
+    endpoint.protocol !== "https:" ||
+    !allowedPushHost ||
+    typeof subscription.keys?.p256dh !== "string" ||
+    subscription.keys.p256dh.length > 256 ||
+    typeof subscription.keys?.auth !== "string" ||
+    subscription.keys.auth.length > 256
+  ) {
+    return res.status(400).json({ ok: false, error: "Suscripción push inválida." });
+  }
+  try {
+    await registerAdminPushSubscription(subscription);
+    return res.status(201).json({ ok: true });
+  } catch (error) {
+    console.error("❌ Error guardando suscripción push:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudo guardar la suscripción." });
   }
 });
 
@@ -212,19 +616,24 @@ function extractInboundMessage(payload) {
     return {
       phone: metaMessage.from,
       text: extractIncomingText(metaMessage),
-      type: metaMessage.type || "text"
+      type: metaMessage.type || "text",
+      image: metaMessage.image || null,
+      messageId: metaMessage.id || null
     };
   }
 
-  const simpleMessage = payload.messages?.[0];
-  const text =
-    extractIncomingText(simpleMessage) ??
-    payload.message ??
-    payload.text ??
-    payload.body ??
-    payload?.data?.message ??
-    payload?.data?.text ??
-    null;
+  const nestedMessage =
+    (payload.message && typeof payload.message === "object" ? payload.message : null) ??
+    (payload.data?.message && typeof payload.data.message === "object" ? payload.data.message : null);
+  const simpleMessage = payload.messages?.[0] ?? payload.data?.messages?.[0] ?? nestedMessage;
+  const textFallback = [
+    payload.message,
+    payload.text,
+    payload.body,
+    payload.data?.message,
+    payload.data?.text
+  ].find((value) => typeof value === "string");
+  const text = extractIncomingText(simpleMessage) ?? textFallback ?? null;
 
   const phone =
     simpleMessage?.from ??
@@ -233,7 +642,13 @@ function extractInboundMessage(payload) {
     payload?.data?.from ??
     null;
 
-  return { phone, text, type: simpleMessage?.type || "text" };
+  return {
+    phone,
+    text,
+    type: simpleMessage?.type || "text",
+    image: simpleMessage?.image ?? payload.image ?? payload?.data?.image ?? null,
+    messageId: simpleMessage?.id ?? null
+  };
 }
 
 app.post("/make", async (req, res) => {
@@ -245,9 +660,13 @@ app.post("/make", async (req, res) => {
   const payload = req.body || {};
 
   try {
-    const { phone, text: messageSource, type: messageType } = extractInboundMessage(payload);
-    const messageId = payload.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.id
-      ?? payload.messages?.[0]?.id;
+    const {
+      phone,
+      text: messageSource,
+      type: messageType,
+      image,
+      messageId
+    } = extractInboundMessage(payload);
     console.log("📥 Mensaje recibido. Tipo:", messageType || "desconocido");
 
     if (hasProcessedMessage(messageId)) {
@@ -271,6 +690,11 @@ app.post("/make", async (req, res) => {
         error: "No hay número de remitente",
         respuesta: "No pude identificar el número del remitente."
       });
+    }
+
+    if (messageType === "image") {
+      const result = await handleInboundImage(phone, image);
+      return res.status(200).json({ ok: result.ok, respuesta: "Imagen procesada." });
     }
 
     const botResult = await handleIncomingMessage(phone, String(messageSource || ""), messageType);
@@ -556,11 +980,28 @@ app.post("/webhook", async (req, res) => {
 
     if (message.type === "text" && (!text || !String(text).trim())) return;
 
+    if (message.type === "image") {
+      await handleInboundImage(phone, message.image);
+      return;
+    }
+
     await handleIncomingMessage(phone, text || "", message.type || "text");
   } catch (error) {
     console.error("❌ Error procesando el mensaje entrante:", error.message);
   }
 });
+
+app.get(["/admin", "/admin/"], (_req, res) => {
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+  );
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.sendFile(path.resolve("public/admin/index.html"));
+});
+
+app.use(express.static(path.resolve("public"), { index: false }));
 
 app.use((error, _req, res, next) => {
   if (error.type === "entity.too.large") {

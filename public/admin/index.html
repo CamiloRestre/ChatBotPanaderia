@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#552b1a">
+    <meta name="description" content="Panel privado de pedidos por transferencia de Panadería Molinos">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icons/molinos.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/admin/admin.css">
+    <title>Pedidos | Panadería Molinos</title>
+  </head>
+  <body>
+    <main>
+      <section id="login-view" class="login-view" hidden>
+        <div class="login-card">
+          <img class="brand-mark" src="/icons/molinos.svg" alt="">
+          <p class="eyebrow">Panadería Molinos</p>
+          <h1>Panel de pedidos</h1>
+          <p class="muted">Inicia sesión para revisar transferencias y comandas.</p>
+          <form id="login-form">
+            <label for="username">Usuario</label>
+            <input id="username" name="username" autocomplete="username" required>
+            <label for="password">Contraseña</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button class="button button-primary full-width" type="submit">Ingresar</button>
+            <p id="login-error" class="form-error" role="alert"></p>
+          </form>
+        </div>
+      </section>
+
+      <section id="app-view" hidden>
+        <header class="topbar">
+          <div class="brand">
+            <img class="brand-mark" src="/icons/molinos.svg" alt="">
+            <div>
+              <p class="eyebrow">Panadería Molinos</p>
+              <h1>Pedidos</h1>
+            </div>
+          </div>
+          <div class="header-actions">
+            <button id="push-button" class="button button-secondary" type="button">Activar avisos</button>
+            <button id="logout-button" class="button button-quiet" type="button">Salir</button>
+          </div>
+        </header>
+
+        <div id="notice" class="notice" role="status" hidden></div>
+        <div id="notification-setup" class="setup-note" hidden></div>
+
+        <section class="metrics" aria-label="Resumen de pedidos">
+          <article class="metric metric-pending">
+            <span class="metric-label">Transferencias pendientes</span>
+            <strong id="count-pending">0</strong>
+          </article>
+          <article class="metric metric-preparing">
+            <span class="metric-label">En preparación</span>
+            <strong id="count-preparing">0</strong>
+          </article>
+          <article class="metric metric-ready">
+            <span class="metric-label">Listos</span>
+            <strong id="count-ready">0</strong>
+          </article>
+        </section>
+
+        <div class="workspace">
+          <section class="orders-panel" aria-labelledby="orders-heading">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">Operación</p>
+                <h2 id="orders-heading">Pedidos por transferencia</h2>
+              </div>
+              <button id="refresh-button" class="icon-button" type="button" aria-label="Actualizar pedidos">↻</button>
+            </div>
+            <div id="orders-list" class="orders-list" aria-live="polite"></div>
+          </section>
+
+          <section id="detail-panel" class="detail-panel" aria-label="Detalle del pedido">
+            <div class="empty-detail">
+              <span class="empty-icon" aria-hidden="true">▤</span>
+              <h2>Selecciona un pedido</h2>
+              <p class="muted">Aquí verás los productos, el comprobante y el historial de cambios.</p>
+            </div>
+          </section>
+        </div>
+        <p class="footer-note">Los comprobantes solo son visibles para personal autenticado.</p>
+      </section>
+    </main>
+    <script type="module" src="/admin/admin.js"></script>
+  </body>
+</html>
