@@ -451,12 +451,16 @@ export async function handleIncomingMessage(phone, message, messageType = "text"
     const foundProducts = searchProducts(text);
 
     if (foundProducts.length > 0) {
-      states.set(phone, {
+      const newState = {
         step: "PRODUCT_FOUND",
         foundProducts,
         cart: [],
         history: []
-      });
+      };
+      states.set(phone, newState);
+      if (foundProducts.length === 1) {
+        return selectProductAndAskQuantity(phone, newState, foundProducts[0]);
+      }
       return sendProductSearchResults(phone, foundProducts);
     }
 
@@ -1030,12 +1034,16 @@ async function handleMainMenuStep(phone, text, rawText, state) {
   const foundProducts = searchProducts(text);
 
   if (foundProducts.length > 0) {
-    states.set(phone, {
+    const newState = {
       step: "PRODUCT_FOUND",
       foundProducts,
       cart: state.cart || [],
       history: []
-    });
+    };
+    states.set(phone, newState);
+    if (foundProducts.length === 1) {
+      return selectProductAndAskQuantity(phone, newState, foundProducts[0]);
+    }
     return sendProductSearchResults(phone, foundProducts);
   }
 
@@ -1246,6 +1254,18 @@ function offerProductHelp(phone, state) {
   return sendTextAndReturn(phone, "No encontré ese producto 😅 Escribe el nombre de otro o escribe *menu* para reiniciar.");
 }
 
+function selectProductAndAskQuantity(phone, state, product) {
+  state.selectedProduct = product;
+  state.step = "ASK_QUANTITY";
+  state.waitingForProductName = false;
+  states.set(phone, state);
+
+  return sendTextAndReturn(
+    phone,
+    `Seleccionaste: *${product.name}*\nPrecio: ${formatPrice(product.price)}\n\n¿Cuántas unidades deseas agregar?\n\n_Escribe "atrás" para volver._`
+  );
+}
+
 async function sendAiHelpOrFallback(phone, text, state, nextStep) {
   let aiResponse = null;
 
@@ -1297,6 +1317,10 @@ async function handleProductFoundStep(phone, text, state) {
 
     state.waitingForProductName = false;
     state.foundProducts = foundProducts;
+    if (foundProducts.length === 1) {
+      return selectProductAndAskQuantity(phone, state, foundProducts[0]);
+    }
+
     states.set(phone, state);
 
     return sendProductSearchResults(phone, foundProducts);
@@ -1307,6 +1331,13 @@ async function handleProductFoundStep(phone, text, state) {
     : null;
 
   if (!selectedProduct) {
+    if (/^[1-9]\d*$/.test(text) && state.foundProducts?.length === 1) {
+      state.selectedProduct = state.foundProducts[0];
+      state.step = "ASK_QUANTITY";
+      states.set(phone, state);
+      return handleQuantityStep(phone, text, state);
+    }
+
     return sendTextAndReturn(phone, "Por favor elige una presentación usando la lista 😊");
   }
 
@@ -2108,7 +2139,7 @@ async function handleLeadNeedStep(phone, rawText, state) {
 // UTILIDADES
 // ---------------------------------------------------------------------------
 
-function searchProducts(text) {
+export function searchProducts(text) {
   const normalizedText = normalize(text);
 
   return products
