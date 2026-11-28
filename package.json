@@ -8,7 +8,8 @@
     "start": "node src/server.js",
     "validate:menu": "node scripts/validate-menu.js",
     "test:delivery": "node --test scripts/test-delivery.js",
-    "test:products": "node --test scripts/test-products.js"
+    "test:products": "node --test scripts/test-products.js",
+    "test:phone": "node --test scripts/test-phone.js"
   },
   "engines": {
     "node": ">=18"

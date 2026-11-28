@@ -22,6 +22,7 @@ import {
   resolveBarrio
 } from "../data/domicilio.js";
 import { calcularDistancia, geocodificarDireccion, PANADERIA_ADDRESS } from "../config/googleMaps.js";
+import { formatPhoneForDisplay } from "../utils/phone.js";
 import { getAiSalesResponse } from "./ai.js";
 import { notifyMake } from "./notify.js";
 
@@ -1736,7 +1737,7 @@ function handleOutOfCoverageStep(phone, text) {
 async function sendContactPhoneQuestion(phone, state) {
   await sendWhatsAppButtons(
     phone,
-    `¿A qué número te podemos llamar si el domiciliario no encuentra la dirección?\n\nUsar este WhatsApp: ${phone}\n\nSi el domiciliario no encuentra la dirección, lo llamará a este número.`,
+    `¿A qué número te podemos llamar si el domiciliario no encuentra la dirección?\n\nUsar este WhatsApp: ${formatPhoneForDisplay(phone)}\n\nSi el domiciliario no encuentra la dirección, lo llamará a este número.`,
     [
       { id: "tel_mismo", title: "Usar este WhatsApp" },
       { id: "tel_otro", title: "Dar otro número" }
@@ -1908,7 +1909,7 @@ async function handlePaymentMethodStep(phone, text, state) {
 
   return sendTextAndReturn(
     phone,
-    `Listo, ${state.customerName} ✅ Tu pedido quedó registrado:\n\n${buildCartSummary(state)}\n\n📋 *Datos de entrega a domicilio*\n👤 Nombre: ${state.customerName}\n📞 Llamar al: ${state.contactPhone}\n🏠 Dirección: ${state.address}\n📍 Barrio: ${state.neighborhood}\n\n${paymentLine}\n\nGracias por preferir a ${BAKERY_NAME} 🥐`
+    `Listo, ${state.customerName} ✅ Tu pedido quedó registrado:\n\n${buildCartSummary(state)}\n\n📋 *Datos de entrega a domicilio*\n👤 Nombre: ${state.customerName}\n📞 Llamar al: ${formatPhoneForDisplay(state.contactPhone)}\n🏠 Dirección: ${state.address}\n📍 Barrio: ${state.neighborhood}\n\n${paymentLine}\n\nGracias por preferir a ${BAKERY_NAME} 🥐`
   );
 }
 
