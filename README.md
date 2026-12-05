@@ -31,10 +31,12 @@ Proyecto personal en producción.
 
 ## Panel administrativo de transferencias
 
-El panel privado está disponible en `/admin`. En Render Free, los pedidos,
-comprobantes y suscripciones push se guardan en Supabase para no depender del
-sistema de archivos efímero. El repositorio JSON sigue disponible para
-desarrollo local o instalaciones con almacenamiento persistente.
+El panel privado está disponible en `/admin`. En Render Free, los pedidos y
+suscripciones push se guardan en Supabase para no depender del sistema de
+archivos efímero. Al recibir una foto de transferencia, el sistema guarda solo
+el estado del comprobante; la imagen permanece en WhatsApp y no se descarga ni
+se almacena. El repositorio JSON sigue disponible para desarrollo local o
+instalaciones con almacenamiento persistente.
 
 La sección **Historial** permite consultar pedidos de todos los estados,
 filtrarlos por transferencia o efectivo y buscar por número, cliente o
@@ -47,14 +49,15 @@ transferencia quedan con `estado: "pendiente_pago"` y no aparecen en
 el backend habilita la cola existente; el agente Windows imprime una sola vez y
 marca el pedido como impreso. La confirmación/rechazo, el usuario, la fecha y
 el historial quedan guardados con el pedido. El rechazo solicita al cliente
-un nuevo comprobante. Las imágenes se guardan en el bucket privado
-`transfer-proofs`.
+un nuevo comprobante. La recepción registra el estado y la fecha, pero no
+guarda la imagen.
 
 ### Configurar Supabase para Render Free
 
 1. Crea un proyecto Supabase y, en **SQL Editor**, ejecuta el contenido de
    `supabase/migrations/20261128000000_admin_panel.sql`. Esto crea las tablas
-   privadas y el bucket de comprobantes no público.
+   privadas y conserva el bucket privado usado por comprobantes almacenados con
+   versiones anteriores.
 2. En Render, agrega estas variables privadas en **Environment**:
    - `DATA_BACKEND=supabase`
    - `SUPABASE_URL`: URL del proyecto Supabase.
@@ -89,8 +92,7 @@ Agrega en **Environment** de Render, sin guardar secretos en Git:
   `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`.
 - `PUBLIC_APP_URL`: URL HTTPS completa del servicio.
 - `DATA_BACKEND=supabase`, `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`: base
-  de datos y almacenamiento privado de comprobantes. No configures la clave
-  `service_role` en el cliente.
+  de datos. No configures la clave `service_role` en el cliente.
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT`: necesarios para
   Web Push. Genera el par con `npx web-push generate-vapid-keys`; usa como
   `VAPID_SUBJECT` un contacto `mailto:` administrado por el negocio.
@@ -111,15 +113,13 @@ nuevo sin comprobante sigue abriendo directamente el pedido en el panel.
 ### WhatsApp y comprobantes
 
 La entrada de imágenes usa el endpoint protegido `/make` que ya recibe Make.
-Configura el escenario para reenviar el payload original de WhatsApp Cloud API
-a `/make` con el encabezado `x-make-secret` y conserva `from`, `id` y
-`image.id` de `messages[0]` (o la estructura original
-`entry[].changes[].value.messages[]`). El servidor descarga la imagen con
-`WHATSAPP_TOKEN`, la guarda en el bucket privado de Supabase y nunca expone el
-token al navegador. Si una persona tiene más de un pedido pendiente, puede
-incluir el número del pedido en el texto/caption de la imagen para asociarlo
-explícitamente; sin número se asigna al pedido pendiente más antiguo de ese
-WhatsApp.
+Configura el escenario para enviar el mensaje y el número del remitente a
+`/make` con el encabezado `x-make-secret`. No hace falta enviar `image.id`:
+el servidor no descarga ni almacena la foto. Solo registra que llegó, notifica
+al personal y permite abrir el chat de WhatsApp para la revisión manual. Si
+una persona tiene más de un pedido pendiente, puede incluir el número del
+pedido en el caption para asociarlo explícitamente; sin número se asigna al
+pedido pendiente más antiguo de ese WhatsApp.
 
 ### API administrativa
 

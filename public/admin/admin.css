@@ -281,6 +281,7 @@ main { max-width: 1280px; margin: 0 auto; }
 .reason-field { width: 100%; min-height: 76px; margin: 8px 0 11px; padding: 11px; border: 1px solid var(--line); border-radius: 10px; resize: vertical; }
 .detail-actions { flex-wrap: wrap; gap: 9px; padding-top: 15px; }
 .detail-actions .button { flex: 1 1 180px; }
+.detail-section > a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .footer-note { margin: 18px 2px; color: var(--muted); font-size: .78rem; text-align: center; }
 
 .login-view { min-height: calc(100vh - 45px); display: grid; place-items: center; }

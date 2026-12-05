@@ -1,11 +1,9 @@
 import crypto from "node:crypto";
 import {
-  deleteProofFile,
   getOrder as readOrder,
   insertOrder,
   listOrders as readOrders,
   readProofFile,
-  saveProofFile,
   updateOrder
 } from "../repositories/orders-repository.js";
 
@@ -183,51 +181,30 @@ export async function getAdminOrder(id) {
   return order && isTransfer(order) ? order : null;
 }
 
-export async function receiveTransferProof(phone, proof, orderNumber, actor = "cliente") {
+export async function markTransferProofReceived(phone, orderNumber, actor = "cliente") {
   let candidates = transferCandidates(await readOrders(), phone);
   if (orderNumber) candidates = candidates.filter((order) => order.numero === orderNumber);
   if (!candidates.length) return { status: "not_found" };
   candidates.sort((a, b) => new Date(a.creado_en) - new Date(b.creado_en));
   const order = candidates[0];
-  const filename = await saveProofFile(
-    order.id,
-    proof.extension,
-    proof.content,
-    proof.mimeType
-  );
-  try {
-    const result = await updateOrder(order.id, (currentOrder) => {
-      if (
-        !isTransfer(currentOrder) ||
-        currentOrder.payment_confirmed ||
-        !["pendiente", "comprobante_recibido", "rechazado"].includes(currentOrder.payment_status)
-      ) {
-        return { write: false, value: { status: "not_found" } };
-      }
+  const result = await updateOrder(order.id, (currentOrder) => {
+    if (
+      !isTransfer(currentOrder) ||
+      currentOrder.payment_confirmed ||
+      !["pendiente", "comprobante_recibido", "rechazado"].includes(currentOrder.payment_status)
+    ) {
+      return { write: false, value: { status: "not_found" } };
+    }
 
-      const now = new Date().toISOString();
-      currentOrder.comprobante = {
-        filename,
-        mime_type: proof.mimeType,
-        size: proof.content.length,
-        recibido_en: now,
-        media_id: proof.mediaId,
-        caption: proof.caption || ""
-      };
-      currentOrder.proof_status = "recibido";
-      currentOrder.payment_status = "comprobante_recibido";
-      currentOrder.estado_pedido = "pendiente_pago";
-      delete currentOrder.whatsapp_rejection_status;
-      delete currentOrder.whatsapp_rejection_at;
-      addHistory(currentOrder, "comprobante_recibido", actor);
-      return { value: { status: "received", order: currentOrder } };
-    });
-    if (result?.status !== "received") await deleteProofFile(filename);
-    return result || { status: "not_found" };
-  } catch (error) {
-    await deleteProofFile(filename);
-    throw error;
-  }
+    currentOrder.proof_status = "recibido";
+    currentOrder.payment_status = "comprobante_recibido";
+    currentOrder.estado_pedido = "pendiente_pago";
+    delete currentOrder.whatsapp_rejection_status;
+    delete currentOrder.whatsapp_rejection_at;
+    addHistory(currentOrder, "comprobante_recibido", actor);
+    return { value: { status: "received", order: currentOrder } };
+  });
+  return result || { status: "not_found" };
 }
 
 export async function confirmTransferPayment(id, actor) {
@@ -236,10 +213,10 @@ export async function confirmTransferPayment(id, actor) {
     if (order.payment_confirmed) {
       return { write: false, value: { order, alreadyConfirmed: true } };
     }
-    if (order.proof_status !== "recibido" || !order.comprobante?.filename) {
+    if (order.proof_status !== "recibido") {
       return {
         write: false,
-        value: { error: "Se debe recibir un comprobante antes de confirmar el pago.", statusCode: 409 }
+        value: { error: "Se debe registrar un comprobante recibido antes de confirmar el pago.", statusCode: 409 }
       };
     }
 

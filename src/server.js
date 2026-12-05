@@ -19,7 +19,7 @@ import {
   markOrderReady,
   markWhatsAppNotice,
   readOrderProof,
-  receiveTransferProof,
+  markTransferProofReceived,
   rejectTransferPayment
 } from "./services/orders.js";
 import {
@@ -38,7 +38,6 @@ import {
 } from "./services/admin-notifications.js";
 import { publishAdminEvent, subscribeAdminEvents } from "./services/admin-events.js";
 import { extractInboundMessage, extractIncomingText } from "./services/inbound-message.js";
-import { downloadWhatsAppImage } from "./services/whatsapp-media.js";
 import { sendWhatsAppMessage } from "./config/whatsapp.js";
 import { createWhatsAppChatUrl } from "./utils/whatsapp-chat.js";
 
@@ -213,19 +212,10 @@ function orderCounts(orders) {
 }
 
 async function handleInboundImage(phone, image) {
-  if (!image?.id) {
-    console.warn("⚠️ Se recibió una imagen sin identificador multimedia; revisa el mapeo del payload de Make.");
-    await sendWhatsAppMessage(
-      phone,
-      "Recibí tu imagen, pero el sistema no pudo acceder al archivo. El pago aún no está validado: el personal revisa cada comprobante. Envíala nuevamente como foto o comunícate con el personal."
-    );
-    return { ok: false, reason: "missing_media_id" };
-  }
-
   try {
-    const proof = await downloadWhatsAppImage(image.id, image.caption || "");
-    const orderNumber = String(image.caption || "").match(/(?:pedido|#)\s*([A-Z0-9-]+)/i)?.[1];
-    const result = await receiveTransferProof(phone, proof, orderNumber);
+    const caption = String(image?.caption || "");
+    const orderNumber = caption.match(/(?:pedido|#)\s*([A-Z0-9-]+)/i)?.[1];
+    const result = await markTransferProofReceived(phone, orderNumber);
     if (result.status === "not_found") {
       await sendWhatsAppMessage(
         phone,
@@ -238,16 +228,16 @@ async function handleInboundImage(phone, image) {
     await notifyAdminTransfer(result.order, true);
     await sendWhatsAppMessage(
       phone,
-      `✅ Recibimos el comprobante del pedido #${result.order.numero}. El personal lo revisará y te confirmará el pago.`
+      `✅ Recibimos tu comprobante del pedido #${result.order.numero}. La imagen permanece en este chat y no se guarda en el sistema; el personal la revisará aquí y te confirmará el pago.`
     );
     return { ok: true, orderId: result.order.id };
   } catch (error) {
-    console.error("❌ No se pudo guardar el comprobante de transferencia:", error.message);
+    console.error("❌ No se pudo registrar la recepción del comprobante:", error.message);
     await sendWhatsAppMessage(
       phone,
-      "No pudimos procesar la imagen del comprobante. El pago aún no está validado: el personal revisa cada comprobante. Intenta enviarla de nuevo o comunícate con el personal."
+      "No pudimos registrar que recibimos el comprobante. El pago aún no está validado; el personal debe revisarlo en WhatsApp. Intenta enviar la imagen nuevamente o comunícate con el personal."
     );
-    return { ok: false, reason: "proof_processing_failed" };
+    return { ok: false, reason: "proof_receipt_recording_failed" };
   }
 }
 

@@ -197,20 +197,6 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   });
   assert.equal(prematurePrintAck.status, 409);
 
-  const imageWithoutType = await fetch(`${baseUrl}/make`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-make-secret": "test-make-secret"
-    },
-    body: JSON.stringify({
-      from: "3001234567",
-      image: { caption: "Pedido API-TRANSFER" }
-    })
-  });
-  assert.equal(imageWithoutType.status, 200);
-  assert.equal((await imageWithoutType.json()).ok, false);
-
   const confirmWithoutProof = await fetch(
     `${baseUrl}/api/admin/orders/${transfer.id}/confirm-payment`,
     {
@@ -224,6 +210,58 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
     }
   );
   assert.equal(confirmWithoutProof.status, 409);
+
+  const imageWithoutMediaData = await fetch(`${baseUrl}/make`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-make-secret": "test-make-secret"
+    },
+    body: JSON.stringify({
+      messages: [{
+        id: "image-without-media-id",
+        from: "3001234567",
+        type: "image"
+      }]
+    })
+  });
+  assert.equal(imageWithoutMediaData.status, 200);
+  assert.equal((await imageWithoutMediaData.json()).ok, true);
+
+  const receivedOrderResponse = await fetch(
+    `${baseUrl}/api/admin/orders/${transfer.id}`,
+    { headers: { Cookie: cookie } }
+  );
+  assert.equal(receivedOrderResponse.status, 200);
+  const receivedOrder = (await receivedOrderResponse.json()).order;
+  assert.equal(receivedOrder.payment_status, "comprobante_recibido");
+  assert.equal(receivedOrder.proof_status, "recibido");
+  assert.equal(receivedOrder.comprobante, null);
+  await assert.rejects(fs.access(path.join(temporaryDirectory, "comprobantes")));
+
+  const receivedProofChat = await fetch(
+    `${baseUrl}/api/admin/orders/${encodeURIComponent(transfer.id)}/whatsapp-chat`,
+    { headers: { Cookie: cookie }, redirect: "manual" }
+  );
+  assert.equal(receivedProofChat.status, 303);
+  assert.equal(receivedProofChat.headers.get("location"), "https://wa.me/573001234567");
+
+  const confirmReceived = await fetch(
+    `${baseUrl}/api/admin/orders/${transfer.id}/confirm-payment`,
+    {
+      method: "POST",
+      headers: {
+        Cookie: cookie,
+        "X-CSRF-Token": session.csrf,
+        "Content-Type": "application/json"
+      },
+      body: "{}"
+    }
+  );
+  assert.equal(confirmReceived.status, 200);
+  const confirmedOrder = (await confirmReceived.json()).order;
+  assert.equal(confirmedOrder.payment_confirmed, true);
+  assert.equal(confirmedOrder.comprobante, null);
 
   const badCsrf = await fetch(
     `${baseUrl}/api/admin/orders/${transfer.id}/confirm-payment`,

@@ -54,16 +54,11 @@ test("mantiene efectivo en cola y bloquea transferencias hasta decisión manual"
   assert.deepEqual((await orders.listPendingOrders()).map((order) => order.id), [cashOrder.id]);
   assert.equal((await orders.markOrderAsPrinted(transferOrder.id)).statusCode, 409);
 
-  const proof = {
-    content: Buffer.from("test image"),
-    extension: ".png",
-    mimeType: "image/png",
-    mediaId: "media-test-1",
-    caption: ""
-  };
-  const received = await orders.receiveTransferProof("573001112233", proof);
+  const received = await orders.markTransferProofReceived("573001112233");
   assert.equal(received.status, "received");
   assert.equal(received.order.payment_status, "comprobante_recibido");
+  assert.equal(received.order.proof_status, "recibido");
+  assert.equal(received.order.comprobante, undefined);
 
   const confirmed = await orders.confirmTransferPayment(transferOrder.id, "admin");
   assert.equal(confirmed.alreadyConfirmed, false);
@@ -89,26 +84,15 @@ test("un rechazo mantiene la transferencia fuera de impresión y admite otro com
   const noProof = await orders.confirmTransferPayment(transferOrder.id, "admin");
   assert.equal(noProof.statusCode, 409);
 
-  await orders.receiveTransferProof("3001112233", {
-    content: Buffer.from("first proof"),
-    extension: ".jpg",
-    mimeType: "image/jpeg",
-    mediaId: "media-test-2",
-    caption: ""
-  });
+  await orders.markTransferProofReceived("3001112233");
   const rejected = await orders.rejectTransferPayment(transferOrder.id, "admin", "Imagen borrosa");
   assert.equal(rejected.order.payment_status, "rechazado");
   assert.equal(rejected.order.payment_rejection_reason, "Imagen borrosa");
   assert.equal((await orders.listPendingOrders()).some((order) => order.id === transferOrder.id), false);
 
   assert.equal((await orders.rejectTransferPayment(transferOrder.id, "admin")).alreadyRejected, true);
-  const secondProof = await orders.receiveTransferProof("3001112233", {
-    content: Buffer.from("second proof"),
-    extension: ".jpg",
-    mimeType: "image/jpeg",
-    mediaId: "media-test-3",
-    caption: ""
-  });
+  const secondProof = await orders.markTransferProofReceived("3001112233");
   assert.equal(secondProof.status, "received");
   assert.equal(secondProof.order.proof_status, "recibido");
+  assert.equal(secondProof.order.comprobante, undefined);
 });

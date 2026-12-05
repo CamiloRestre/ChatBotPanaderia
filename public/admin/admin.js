@@ -369,7 +369,10 @@ function renderDetail(order, { readOnly = false, targetId = "detail-panel" } = {
       ${order.comprobante
         ? `<img class="proof-image" src="${escapeHtml(order.comprobante.url)}" alt="Comprobante del pedido ${escapeHtml(order.numero)}">
            <p class="proof-caption">Recibido: ${escapeHtml(formatDate(order.comprobante.recibido_en))}${order.comprobante.caption ? ` · ${escapeHtml(order.comprobante.caption)}` : ""}</p>`
-        : '<p class="muted">Aún no se ha recibido un comprobante.</p>'}
+        : order.proof_status === "recibido"
+          ? `<p class="muted">Recibido en WhatsApp. La imagen no se guarda en el sistema.</p>
+             <a class="button button-secondary" href="/api/admin/orders/${encodeURIComponent(order.id)}/whatsapp-chat" target="_blank" rel="noopener noreferrer">Abrir chat de WhatsApp</a>`
+          : '<p class="muted">Aún no se ha recibido un comprobante.</p>'}
     </section>` : ""}
     ${order.payment_rejection_reason ? `<section class="detail-section"><h3>Motivo del rechazo</h3><p>${escapeHtml(order.payment_rejection_reason)}</p></section>` : ""}
     ${actions.length ? `<section class="detail-section">
