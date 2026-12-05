@@ -49,10 +49,10 @@ function publicAppUrl() {
   return String(process.env.PUBLIC_APP_URL || process.env.RENDER_URL || "").replace(/\/+$/, "");
 }
 
-async function sendPushNotifications(order, message) {
+async function sendPushNotifications(payload) {
   if (!vapidConfigured()) {
     console.warn("⚠️ Push administrativo no configurado; define las variables VAPID.");
-    return;
+    return { configured: false, subscriptions: 0, sent: 0, failed: 0, removed: 0 };
   }
 
   setVapidDetails(
@@ -61,29 +61,33 @@ async function sendPushNotifications(order, message) {
     process.env.VAPID_PRIVATE_KEY
   );
   const subscriptions = await listPushSubscriptions();
-  const payload = JSON.stringify({
-    title: "Transferencia pendiente de revisión",
-    body: message,
-    url: `/admin?order=${encodeURIComponent(order.id)}`,
-    tag: `transfer-${order.id}`
-  });
-
+  const serializedPayload = JSON.stringify(payload);
   const results = await Promise.allSettled(subscriptions.map(async (subscription) => {
     try {
-      await sendNotification(subscription, payload);
+      await sendNotification(subscription, serializedPayload);
+      return "sent";
     } catch (error) {
       if (error.statusCode === 404 || error.statusCode === 410) {
         await removePushSubscription(subscription.endpoint);
-        return;
+        return "removed";
       }
       throw error;
     }
   }));
+  const sent = results.filter((result) => result.status === "fulfilled" && result.value === "sent").length;
+  const removed = results.filter((result) => result.status === "fulfilled" && result.value === "removed").length;
   const failures = results.filter((result) => result.status === "rejected");
   if (failures.length) {
     console.error(`❌ Fallaron ${failures.length} notificaciones push administrativas.`);
     for (const failure of failures) console.error(failure.reason?.message || failure.reason);
   }
+  return {
+    configured: true,
+    subscriptions: subscriptions.length,
+    sent,
+    failed: failures.length,
+    removed
+  };
 }
 
 async function sendAdminEmail(order, message) {
@@ -116,8 +120,14 @@ export async function notifyAdminTransfer(order, hasProof) {
   const message = hasProof
     ? `Comprobante recibido para el pedido #${order.numero}. Total: ${order.total}.`
     : `Nuevo pedido por transferencia #${order.numero}. Total: ${order.total}.`;
+  const pushPayload = {
+    title: "Transferencia pendiente de revisión",
+    body: message,
+    url: `/admin?order=${encodeURIComponent(order.id)}`,
+    tag: `transfer-${order.id}`
+  };
   const results = await Promise.allSettled([
-    sendPushNotifications(order, message),
+    sendPushNotifications(pushPayload),
     sendAdminEmail(order, message)
   ]);
   for (const result of results) {
@@ -125,4 +135,20 @@ export async function notifyAdminTransfer(order, hasProof) {
       console.error("❌ No se pudo enviar una notificación administrativa:", result.reason?.message || result.reason);
     }
   }
+}
+
+export async function sendAdminPushTest() {
+  const sentAt = new Intl.DateTimeFormat("es-CO", {
+    timeZone: "America/Bogota",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false
+  }).format(new Date());
+  return sendPushNotifications({
+    title: "Prueba de notificación",
+    body: `Aviso enviado desde el panel a las ${sentAt}.`,
+    url: "/admin",
+    tag: `admin-push-test-${Date.now()}`
+  });
 }

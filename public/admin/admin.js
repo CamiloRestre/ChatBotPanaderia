@@ -173,6 +173,7 @@ function updateNotificationSetup() {
     setup.hidden = true;
   }
   byId("push-button").disabled = !state.notificationConfig?.pushConfigured;
+  byId("push-test-button").disabled = !state.notificationConfig?.pushConfigured;
 }
 
 function renderOrders() {
@@ -542,6 +543,29 @@ async function activatePush() {
   }
 }
 
+async function testPush() {
+  const button = byId("push-test-button");
+  button.disabled = true;
+  button.textContent = "Enviando…";
+  try {
+    const data = await request("/api/admin/push-test", {
+      method: "POST",
+      body: "{}"
+    });
+    const { sent, failed } = data.result;
+    if (failed > 0) {
+      showNotice(`El aviso se aceptó para ${sent} dispositivo(s); fallaron ${failed}.`, true);
+    } else {
+      showNotice(`El servicio push aceptó el aviso para ${sent} dispositivo(s). Revisa las notificaciones; Android puede mostrarlas con retraso.`);
+    }
+  } catch (error) {
+    showNotice(error.message, true);
+  } finally {
+    button.textContent = "Probar aviso";
+    button.disabled = !state.notificationConfig?.pushConfigured;
+  }
+}
+
 byId("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   byId("login-error").textContent = "";
@@ -586,6 +610,7 @@ byId("history-search").addEventListener("input", (event) => {
   renderHistoryOrders();
 });
 byId("push-button").addEventListener("click", activatePush);
+byId("push-test-button").addEventListener("click", testPush);
 
 async function initialize() {
   if ("serviceWorker" in navigator) {

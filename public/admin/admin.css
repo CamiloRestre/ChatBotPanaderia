@@ -313,11 +313,11 @@ main { max-width: 1280px; margin: 0 auto; }
 }
 
 @media (max-width: 520px) {
-  .topbar { align-items: flex-start; }
+  .topbar { align-items: flex-start; flex-wrap: wrap; }
   .brand { gap: 9px; }
   .brand-mark { width: 40px; height: 40px; }
   .brand h1 { font-size: 1.25rem; }
-  .header-actions { gap: 4px; }
+  .header-actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
   .header-actions .button { min-height: 42px; padding: 0 10px; font-size: .81rem; }
   .metrics { gap: 7px; }
   .view-switch { width: 100%; }

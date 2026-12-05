@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { generateVAPIDKeys } from "web-push";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +32,7 @@ async function findPort() {
 
 const port = await findPort();
 const baseUrl = `http://127.0.0.1:${port}`;
+const vapidKeys = generateVAPIDKeys();
 server = spawn(process.execPath, [serverPath], {
   cwd: temporaryDirectory,
   env: {
@@ -41,7 +43,10 @@ server = spawn(process.execPath, [serverPath], {
     MAKE_SECRET: "test-make-secret",
     ADMIN_USERNAME: "test-admin",
     ADMIN_PASSWORD: "test-password",
-    ADMIN_SESSION_SECRET: "test-session-secret-with-at-least-32-characters"
+    ADMIN_SESSION_SECRET: "test-session-secret-with-at-least-32-characters",
+    VAPID_PUBLIC_KEY: vapidKeys.publicKey,
+    VAPID_PRIVATE_KEY: vapidKeys.privateKey,
+    VAPID_SUBJECT: "mailto:test@example.invalid"
   },
   stdio: ["ignore", "pipe", "pipe"]
 });
@@ -85,6 +90,10 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   assert.equal(unauthorized.status, 401);
   const unauthorizedHistory = await fetch(`${baseUrl}/api/admin/orders/history`);
   assert.equal(unauthorizedHistory.status, 401);
+  const unauthorizedPushTest = await fetch(`${baseUrl}/api/admin/push-test`, {
+    method: "POST"
+  });
+  assert.equal(unauthorizedPushTest.status, 401);
   const malformedSession = await fetch(`${baseUrl}/api/admin/session`, {
     headers: { Cookie: "panaderia_admin=%" }
   });
@@ -102,6 +111,30 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   });
   assert.equal(sessionResponse.status, 200);
   const session = await sessionResponse.json();
+
+  const pushTestWithoutCsrf = await fetch(`${baseUrl}/api/admin/push-test`, {
+    method: "POST",
+    headers: {
+      Cookie: cookie,
+      "Content-Type": "application/json"
+    },
+    body: "{}"
+  });
+  assert.equal(pushTestWithoutCsrf.status, 403);
+
+  const pushTestResponse = await fetch(`${baseUrl}/api/admin/push-test`, {
+    method: "POST",
+    headers: {
+      Cookie: cookie,
+      "X-CSRF-Token": session.csrf,
+      "Content-Type": "application/json"
+    },
+    body: "{}"
+  });
+  assert.equal(pushTestResponse.status, 409);
+  const pushTestResult = await pushTestResponse.json();
+  assert.equal(pushTestResult.result.subscriptions, 0);
+  assert.match(pushTestResult.error, /No hay dispositivos registrados/);
 
   const orderPayload = (numero, metodo_pago) => ({
     numero,

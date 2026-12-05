@@ -33,7 +33,8 @@ import {
 import {
   getAdminNotificationConfig,
   notifyAdminTransfer,
-  registerAdminPushSubscription
+  registerAdminPushSubscription,
+  sendAdminPushTest
 } from "./services/admin-notifications.js";
 import { publishAdminEvent, subscribeAdminEvents } from "./services/admin-events.js";
 import { extractInboundMessage, extractIncomingText } from "./services/inbound-message.js";
@@ -600,6 +601,42 @@ app.post("/api/admin/push-subscriptions", requireAdmin, requireAdminCsrf, async 
   } catch (error) {
     console.error("❌ Error guardando suscripción push:", error.message);
     return res.status(500).json({ ok: false, error: "No se pudo guardar la suscripción." });
+  }
+});
+
+app.post("/api/admin/push-test", requireAdmin, requireAdminCsrf, async (_req, res) => {
+  if (!getAdminNotificationConfig().pushConfigured) {
+    return res.status(503).json({
+      ok: false,
+      error: "Web Push no está configurado en el servidor."
+    });
+  }
+  try {
+    const result = await sendAdminPushTest();
+    if (result.subscriptions === 0) {
+      return res.status(409).json({
+        ok: false,
+        error: "No hay dispositivos registrados. Activa los avisos en el dispositivo y vuelve a probar.",
+        result
+      });
+    }
+    if (result.sent === 0) {
+      const expiredMessage = result.removed
+        ? ` Se eliminaron ${result.removed} suscripciones vencidas; activa de nuevo los avisos en el dispositivo.`
+        : "";
+      return res.status(502).json({
+        ok: false,
+        error: `No se pudo enviar el aviso a ningún dispositivo (${result.failed} fallidos).${expiredMessage}`,
+        result
+      });
+    }
+    return res.json({ ok: true, result });
+  } catch (error) {
+    console.error("❌ Error enviando la notificación push de prueba:", error.message);
+    return res.status(500).json({
+      ok: false,
+      error: "No se pudo completar la prueba de notificación."
+    });
   }
 });
 

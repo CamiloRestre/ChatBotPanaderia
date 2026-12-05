@@ -130,7 +130,8 @@ Las rutas `/api/admin/*` requieren sesión firmada en cookie `HttpOnly`,
 - `POST /api/admin/orders/:id/confirm-payment`
 - `POST /api/admin/orders/:id/reject-payment`
 - `POST /api/admin/orders/:id/ready`
-- `GET /api/admin/events` (SSE) y `POST /api/admin/push-subscriptions`
+- `GET /api/admin/events` (SSE), `POST /api/admin/push-subscriptions` y
+  `POST /api/admin/push-test` (envía una prueba directa sin crear pedidos)
 
 La cuenta se administra por variables de entorno; no se crea una tabla de
 usuarios ni se guardan contraseñas en los pedidos. Antes de activar la nueva
