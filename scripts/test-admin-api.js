@@ -160,9 +160,18 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   assert.equal(transferResponse.status, 201);
   const transfer = (await transferResponse.json()).pedido;
   assert.equal(transfer.estado, "pendiente_pago");
+  const publicWhatsAppRedirect = await fetch(`${baseUrl}/whatsapp-chat/573001234567`, {
+    redirect: "manual"
+  });
+  assert.equal(publicWhatsAppRedirect.status, 303);
+  assert.equal(publicWhatsAppRedirect.headers.get("location"), "https://wa.me/573001234567");
+  const invalidWhatsAppRedirect = await fetch(`${baseUrl}/whatsapp-chat/not-a-number`, {
+    redirect: "manual"
+  });
+  assert.equal(invalidWhatsAppRedirect.status, 404);
   const pendingTransferChat = await fetch(
     `${baseUrl}/api/admin/orders/${encodeURIComponent(transfer.id)}/whatsapp-chat`,
-    { redirect: "manual" }
+    { headers: { Cookie: cookie }, redirect: "manual" }
   );
   assert.equal(pendingTransferChat.status, 303);
   assert.equal(
@@ -241,7 +250,7 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
 
   const receivedProofChat = await fetch(
     `${baseUrl}/api/admin/orders/${encodeURIComponent(transfer.id)}/whatsapp-chat`,
-    { redirect: "manual" }
+    { headers: { Cookie: cookie }, redirect: "manual" }
   );
   assert.equal(receivedProofChat.status, 303);
   assert.equal(receivedProofChat.headers.get("location"), "https://wa.me/573001234567");

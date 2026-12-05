@@ -404,9 +404,14 @@ app.get("/api/admin/orders/history", requireAdmin, async (_req, res) => {
   }
 });
 
-app.get("/api/admin/orders/:id/whatsapp-chat", async (req, res) => {
-  // Push URL is a bearer link; this route only redirects, never returns order data.
+app.get("/whatsapp-chat/:phone", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
+  const chatUrl = createWhatsAppChatUrl(req.params.phone);
+  if (!chatUrl) return res.status(404).send("Número de WhatsApp no válido.");
+  return res.redirect(303, chatUrl);
+});
+
+app.get("/api/admin/orders/:id/whatsapp-chat", requireAdmin, async (req, res) => {
   try {
     const order = await getAdminOrder(req.params.id);
     if (!order) return res.status(404).send("Pedido no encontrado.");

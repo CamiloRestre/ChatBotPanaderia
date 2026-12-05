@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { formatPhoneForDisplay } from "../src/utils/phone.js";
-import { createWhatsAppChatUrl } from "../src/utils/whatsapp-chat.js";
+import {
+  createWhatsAppChatRedirectPath,
+  createWhatsAppChatUrl
+} from "../src/utils/whatsapp-chat.js";
 
 test("oculta el indicativo colombiano en el teléfono del cliente", () => {
   assert.equal(formatPhoneForDisplay("573175325038"), "3175325038");
@@ -23,4 +26,9 @@ test("crea enlaces de WhatsApp con el indicativo colombiano cuando falta", () =>
 test("conserva indicativos internacionales y rechaza números inválidos", () => {
   assert.equal(createWhatsAppChatUrl("+1 415 555 2671"), "https://wa.me/14155552671");
   assert.equal(createWhatsAppChatUrl(""), null);
+});
+
+test("crea una ruta local validada para abrir el chat desde una notificación", () => {
+  assert.equal(createWhatsAppChatRedirectPath("317 532 5038"), "/whatsapp-chat/573175325038");
+  assert.equal(createWhatsAppChatRedirectPath(""), null);
 });

@@ -79,7 +79,7 @@ test("muestra la acción para volver al pedido en avisos que abren WhatsApp", as
     data: {
       json: () => ({
         title: "Comprobante recibido",
-        url: "/api/admin/orders/order-1/whatsapp-chat",
+        url: "/whatsapp-chat/573001234567",
         orderUrl: "/admin?order=order-1",
         openInNewWindow: true
       })
@@ -99,7 +99,7 @@ test("muestra la acción para volver al pedido en avisos que abren WhatsApp", as
 test("el clic abre el enlace al chat en una ventana separada", async () => {
   const harness = createServiceWorkerHarness();
   const click = dispatchNotificationClick(harness, {
-    url: "/api/admin/orders/order-1/whatsapp-chat",
+    url: "/whatsapp-chat/573001234567",
     orderUrl: "/admin?order=order-1",
     openInNewWindow: true
   });
@@ -107,7 +107,7 @@ test("el clic abre el enlace al chat en una ventana separada", async () => {
 
   assert.equal(click.isClosed(), true);
   assert.deepEqual(harness.openedWindows, [
-    `${appOrigin}/api/admin/orders/order-1/whatsapp-chat`
+    `${appOrigin}/whatsapp-chat/573001234567`
   ]);
   assert.deepEqual(harness.navigations, []);
 });
@@ -117,7 +117,7 @@ test("la acción Revisar pedido enfoca el detalle del pedido en el panel", async
   const existingClient = harness.createWindowClient(`${appOrigin}/admin`);
   harness.setWindowClients([existingClient]);
   const click = dispatchNotificationClick(harness, {
-    url: "/api/admin/orders/order-1/whatsapp-chat",
+    url: "/whatsapp-chat/573001234567",
     orderUrl: "/admin?order=order-1",
     openInNewWindow: true
   }, "review-order");

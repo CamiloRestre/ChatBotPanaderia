@@ -5,7 +5,7 @@ import {
   removePushSubscription,
   savePushSubscription
 } from "../repositories/admin-notifications-repository.js";
-import { createWhatsAppChatUrl } from "../utils/whatsapp-chat.js";
+import { createWhatsAppChatRedirectPath } from "../utils/whatsapp-chat.js";
 
 function vapidConfigured() {
   return Boolean(
@@ -122,17 +122,15 @@ export async function notifyAdminTransfer(order, hasProof) {
     ? `Comprobante recibido para el pedido #${order.numero}. Total: ${order.total}.`
     : `Nuevo pedido por transferencia #${order.numero}. Total: ${order.total}.`;
   const orderUrl = `/admin?order=${encodeURIComponent(order.id)}`;
-  const chatUrl = hasProof
-    ? createWhatsAppChatUrl(order.whatsapp_phone || order.telefono)
+  const chatPath = hasProof
+    ? createWhatsAppChatRedirectPath(order.whatsapp_phone || order.telefono)
     : null;
   const pushPayload = {
     title: hasProof ? "Comprobante recibido" : "Transferencia pendiente de revisión",
-    body: chatUrl ? `${message} Toca para abrir WhatsApp.` : message,
-    url: chatUrl
-      ? `/api/admin/orders/${encodeURIComponent(order.id)}/whatsapp-chat`
-      : orderUrl,
+    body: chatPath ? `${message} Toca para abrir WhatsApp.` : message,
+    url: chatPath || orderUrl,
     orderUrl,
-    openInNewWindow: Boolean(chatUrl),
+    openInNewWindow: Boolean(chatPath),
     tag: `transfer-${order.id}`
   };
   const results = await Promise.allSettled([
