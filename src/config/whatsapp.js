@@ -4,7 +4,7 @@
 // nunca se escriben directamente aquí.
 
 import dotenv from "dotenv";
-dotenv.config({ override: true });
+dotenv.config({ override: false });
 
 const GRAPH_API_VERSION = "v20.0";
 const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;

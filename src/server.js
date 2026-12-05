@@ -11,6 +11,7 @@ import {
   confirmTransferPayment,
   claimWhatsAppNotice,
   createOrder,
+  createTransferPaymentSimulation,
   getAdminOrder,
   listAdminOrders,
   listPendingOrders,
@@ -39,7 +40,7 @@ import { extractInboundMessage, extractIncomingText } from "./services/inbound-m
 import { downloadWhatsAppImage } from "./services/whatsapp-media.js";
 import { sendWhatsAppMessage } from "./config/whatsapp.js";
 
-dotenv.config({ override: true });
+dotenv.config({ override: false });
 
 const app = express();
 app.set("trust proxy", 1);
@@ -199,13 +200,14 @@ function safeOrder(order) {
 }
 
 function orderCounts(orders) {
+  const realOrders = orders.filter((order) => !order.test_order);
   return {
-    pendingPayment: orders.filter((order) =>
+    pendingPayment: realOrders.filter((order) =>
       !order.payment_confirmed &&
       ["pendiente", "comprobante_recibido", "rechazado"].includes(order.payment_status)
     ).length,
-    preparing: orders.filter((order) => order.estado_pedido === "en_preparacion").length,
-    ready: orders.filter((order) => order.estado_pedido === "listo").length
+    preparing: realOrders.filter((order) => order.estado_pedido === "en_preparacion").length,
+    ready: realOrders.filter((order) => order.estado_pedido === "listo").length
   };
 }
 
@@ -377,6 +379,17 @@ app.get("/api/admin/session", requireAdmin, (req, res) => {
     csrf: req.adminSession.csrf,
     notifications: getAdminNotificationConfig()
   });
+});
+
+app.post("/api/admin/test-orders", requireAdmin, requireAdminCsrf, async (req, res) => {
+  try {
+    const order = await createTransferPaymentSimulation(req.adminSession.username);
+    publishAdminEvent("test_order_created", order.id);
+    return res.status(201).json({ ok: true, order: safeOrder(order) });
+  } catch (error) {
+    console.error("❌ Error creando simulación para el panel:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudo crear la simulación." });
+  }
 });
 
 app.post("/api/admin/logout", requireAdmin, requireAdminCsrf, (req, res) => {

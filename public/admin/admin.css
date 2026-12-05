@@ -30,7 +30,7 @@ button { cursor: pointer; }
 
 main { max-width: 1280px; margin: 0 auto; }
 
-.topbar, .brand, .header-actions, .section-heading, .order-title-row,
+.topbar, .brand, .header-actions, .section-heading, .section-actions, .order-title-row,
 .detail-actions, .product-row, .history-item {
   display: flex;
   align-items: center;
@@ -125,6 +125,7 @@ main { max-width: 1280px; margin: 0 auto; }
 .orders-panel { padding: 20px; }
 .detail-panel { min-height: 430px; padding: 24px; }
 .section-heading { justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.section-actions { gap: 8px; }
 .section-heading h2, .detail-header h2 { margin: 4px 0 0; font-size: 1.25rem; letter-spacing: -.03em; }
 .icon-button {
   width: 46px;
@@ -168,6 +169,17 @@ main { max-width: 1280px; margin: 0 auto; }
 .status-pill.rejected { background: #f8e8e5; color: #8d2923; }
 .status-pill.preparing { background: #fff0d9; color: #8a5311; }
 .status-pill.ready { background: #e4f1e8; color: #286344; }
+.status-pill.simulation { background: #e9e5f5; color: #514078; }
+.simulation-warning {
+  margin: 18px 0 0;
+  border: 1px solid #d8cfee;
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: #f5f2fb;
+  color: #514078;
+  font-size: .88rem;
+  font-weight: 650;
+}
 .empty-list, .empty-detail { padding: 34px 18px; text-align: center; }
 .empty-detail { max-width: 420px; margin: 55px auto; }
 .empty-icon { color: #c4a78b; font-size: 2.4rem; }
@@ -248,6 +260,8 @@ main { max-width: 1280px; margin: 0 auto; }
   .brand h1 { font-size: 1.25rem; }
   .header-actions { gap: 4px; }
   .header-actions .button { min-height: 42px; padding: 0 10px; font-size: .81rem; }
+  .section-actions { gap: 6px; }
+  .section-actions .button { min-height: 42px; padding: 0 10px; font-size: .78rem; }
   .metrics { gap: 7px; }
   .metric { min-height: 93px; padding: 12px 11px; border-radius: 13px; }
   .metric-label { min-height: 34px; font-size: .72rem; line-height: 1.25; }

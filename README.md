@@ -120,6 +120,8 @@ Las rutas `/api/admin/*` requieren sesión firmada en cookie `HttpOnly`,
 
 - `POST /api/admin/login` y `POST /api/admin/logout`
 - `GET /api/admin/orders` y `GET /api/admin/orders/:id`
+- `POST /api/admin/test-orders` crea una simulación de pago confirmado, visible
+  en el panel pero excluida de la cola de impresión y de las notificaciones.
 - `GET /api/admin/orders/:id/proof`
 - `POST /api/admin/orders/:id/confirm-payment`
 - `POST /api/admin/orders/:id/reject-payment`

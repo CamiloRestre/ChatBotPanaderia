@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import dotenv from "dotenv";
 
-dotenv.config({ override: true });
+dotenv.config({ override: false });
 
 const dataDirectory = process.env.ORDERS_DATA_DIR || path.join(process.cwd(), "data");
 const ordersFile = path.join(dataDirectory, "pedidos.json");

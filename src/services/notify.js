@@ -9,7 +9,7 @@
 // el bot sigue funcionando normal.
 
 import dotenv from "dotenv";
-dotenv.config({ override: true });
+dotenv.config({ override: false });
 
 const MAKE_WEBHOOK_URL = process.env.MAKE_WEBHOOK_URL;
 

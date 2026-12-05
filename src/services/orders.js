@@ -89,6 +89,58 @@ function addHistory(order, action, actor, details = "") {
   });
 }
 
+export async function createTransferPaymentSimulation(actor) {
+  const now = new Date().toISOString();
+  const order = {
+    id: crypto.randomUUID(),
+    numero: `PRUEBA-${Date.now()}`,
+    fecha: now,
+    creado_en: now,
+    cliente: "SIMULACIÓN - NO PREPARAR",
+    telefono: "0000000000",
+    whatsapp_phone: "0000000000",
+    direccion: "PEDIDO DE PRUEBA - NO ENTREGAR",
+    referencia: "Simulación del panel administrativo",
+    neighborhood: "",
+    deliveryMethod: "",
+    productos: [{
+      cantidad: "1",
+      nombre: "Producto de simulación (NO PREPARAR)",
+      nota: "No preparar ni entregar",
+      precio_unitario: 1000,
+      subtotal: 1000
+    }],
+    notas: "SIMULACIÓN. No contactar al cliente ni preparar, entregar o imprimir.",
+    metodo_pago: "Transferencia",
+    subtotal: 1000,
+    domicilio: 0,
+    total: 1000,
+    paga_con: "",
+    estado: "pendiente",
+    estado_pedido: "en_preparacion",
+    payment_status: "confirmado",
+    payment_confirmed: true,
+    payment_confirmed_at: now,
+    payment_confirmed_by: actor,
+    proof_status: "simulacion",
+    order_printed: false,
+    comanda_generada: false,
+    whatsapp_confirmation_status: "no_aplica",
+    test_order: true,
+    historial: [
+      { fecha: now, accion: "pedido_recibido", actor: "sistema" },
+      { fecha: now, accion: "metodo_pago_transferencia", actor: "cliente" },
+      {
+        fecha: now,
+        accion: "pago_confirmado",
+        actor,
+        detalles: "Simulación visual; no se recibió ni verificó un pago."
+      }
+    ]
+  };
+  return insertOrder(order);
+}
+
 function normalizePhone(phone) {
   const digits = String(phone || "").replace(/\D/g, "");
   return digits.startsWith("57") && digits.length === 12 ? digits.slice(2) : digits;
@@ -98,6 +150,7 @@ function transferCandidates(orders, phone) {
   const normalizedPhone = normalizePhone(phone);
   return orders.filter((order) =>
     isTransfer(order) &&
+    !order.test_order &&
     normalizePhone(order.whatsapp_phone || order.telefono) === normalizedPhone &&
     !order.payment_confirmed &&
     ["pendiente", "comprobante_recibido", "rechazado"].includes(order.payment_status) &&
@@ -133,12 +186,16 @@ export async function listPendingOrders() {
   const orders = await readOrders();
   return orders.filter((order) =>
     order.estado === "pendiente" &&
+    !order.test_order &&
     (!isTransfer(order) || order.payment_confirmed === true)
   );
 }
 
 export async function markOrderAsPrinted(id) {
   return updateOrder(id, (order) => {
+    if (order.test_order) {
+      return { write: false, value: { error: "Las simulaciones no se pueden enviar a impresión.", statusCode: 409 } };
+    }
     if (isTransfer(order) && !order.payment_confirmed) {
       return { write: false, value: { error: "No se puede confirmar la impresión de una transferencia sin pago aprobado.", statusCode: 409 } };
     }
@@ -224,6 +281,9 @@ export async function receiveTransferProof(phone, proof, orderNumber, actor = "c
 export async function confirmTransferPayment(id, actor) {
   return updateOrder(id, (order) => {
     if (!isTransfer(order)) return { write: false, value: null };
+    if (order.test_order) {
+      return { write: false, value: { error: "No se puede confirmar el pago de una simulación.", statusCode: 409 } };
+    }
     if (order.payment_confirmed) {
       return { write: false, value: { order, alreadyConfirmed: true } };
     }
@@ -252,6 +312,9 @@ export async function confirmTransferPayment(id, actor) {
 export async function rejectTransferPayment(id, actor, reason = "") {
   return updateOrder(id, (order) => {
     if (!isTransfer(order)) return { write: false, value: null };
+    if (order.test_order) {
+      return { write: false, value: { error: "No se puede rechazar el pago de una simulación.", statusCode: 409 } };
+    }
     if (order.payment_confirmed) {
       return {
         write: false,
@@ -309,6 +372,9 @@ export async function claimWhatsAppNotice(id, notice) {
 export async function markOrderReady(id, actor) {
   return updateOrder(id, (order) => {
     if (!isTransfer(order)) return { write: false, value: null };
+    if (order.test_order) {
+      return { write: false, value: { error: "Las simulaciones no se pueden marcar como listas.", statusCode: 409 } };
+    }
     if (order.estado_pedido === "listo") {
       return { write: false, value: { ...order, alreadyReady: true } };
     }

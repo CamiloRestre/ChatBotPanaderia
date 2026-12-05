@@ -7,7 +7,7 @@ import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { products, formatPrice, CATEGORY_LABELS } from "../data/products.js";   
 
-dotenv.config({ override: true });
+dotenv.config({ override: false });
 
 const BAKERY_NAME = process.env.BAKERY_NAME || "Panadería Dulce Hogar";
 

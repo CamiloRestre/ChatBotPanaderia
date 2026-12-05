@@ -130,11 +130,39 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   assert.equal(cashResponse.status, 201);
   const cash = (await cashResponse.json()).pedido;
 
+  const simulationResponse = await fetch(`${baseUrl}/api/admin/test-orders`, {
+    method: "POST",
+    headers: {
+      Cookie: cookie,
+      "X-CSRF-Token": session.csrf,
+      "Content-Type": "application/json"
+    },
+    body: "{}"
+  });
+  assert.equal(simulationResponse.status, 201);
+  const simulation = (await simulationResponse.json()).order;
+  assert.equal(simulation.test_order, true);
+  assert.equal(simulation.payment_confirmed, true);
+  assert.equal(simulation.payment_status, "confirmado");
+
   const printQueueResponse = await fetch(`${baseUrl}/pedidos/pendientes`, {
     headers: { Authorization: "Bearer test-api-token" }
   });
   const printQueue = (await printQueueResponse.json()).pedidos;
   assert.deepEqual(printQueue.map((order) => order.id), [cash.id]);
+  const simulationPrintAck = await fetch(`${baseUrl}/pedidos/${simulation.id}/impreso`, {
+    method: "POST",
+    headers: { Authorization: "Bearer test-api-token" }
+  });
+  assert.equal(simulationPrintAck.status, 409);
+
+  const adminOrdersResponse = await fetch(`${baseUrl}/api/admin/orders`, {
+    headers: { Cookie: cookie }
+  });
+  const adminOrders = await adminOrdersResponse.json();
+  assert.equal(adminOrders.orders.some((order) => order.id === simulation.id), true);
+  assert.equal(adminOrders.counts.preparing, 0);
+
   const prematurePrintAck = await fetch(`${baseUrl}/pedidos/${transfer.id}/impreso`, {
     method: "POST",
     headers: { Authorization: "Bearer test-api-token" }

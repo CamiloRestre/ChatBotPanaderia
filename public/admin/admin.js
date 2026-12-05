@@ -44,6 +44,9 @@ function formatDate(value) {
 }
 
 function statusFor(order) {
+  if (order.test_order) {
+    return { label: "Simulación · pago confirmado", className: "simulation" };
+  }
   if (order.payment_status === "comprobante_recibido") {
     return { label: "Comprobante recibido", className: "received" };
   }
@@ -148,7 +151,7 @@ function renderOrders() {
           <span class="order-number">Pedido #${escapeHtml(order.numero)}</span>
           <span class="status-pill ${status.className}">${status.label}</span>
         </div>
-        <p>${escapeHtml(order.cliente)} · ${escapeHtml(order.whatsapp_phone || order.telefono)}</p>
+        <p>${order.test_order ? "SIMULACIÓN · NO PREPARAR" : `${escapeHtml(order.cliente)} · ${escapeHtml(order.whatsapp_phone || order.telefono)}`}</p>
         <p class="order-total">${escapeHtml(money(order.total))}</p>
         <p>${escapeHtml(formatDate(order.creado_en || order.fecha))}</p>
       </button>`;
@@ -223,6 +226,7 @@ function renderDetail(order) {
       </div>
       <span class="status-pill ${status.className}">${status.label}</span>
     </div>
+    ${order.test_order ? '<p class="simulation-warning">Simulación visual: no se recibió ni verificó un pago. No contactar, preparar, entregar ni imprimir.</p>' : ""}
     <div class="detail-total"><span>Total del pedido</span><strong>${escapeHtml(money(order.total))}</strong></div>
     <section class="detail-section">
       <h3>Cliente y entrega</h3>
@@ -236,13 +240,15 @@ function renderDetail(order) {
         <div class="data-item"><span>Estado de pago</span><strong>${escapeHtml(status.label)}</strong></div>
         <div class="data-item"><span>Subtotal</span><strong>${escapeHtml(order.subtotal === null ? "—" : money(order.subtotal))}</strong></div>
         <div class="data-item"><span>Domicilio</span><strong>${escapeHtml(order.domicilio === null ? "—" : money(order.domicilio))}</strong></div>
-        <div class="data-item"><span>Comanda</span><strong>${order.order_printed ? "Impresa" : order.payment_confirmed ? "En cola de impresión" : "Bloqueada hasta aprobar pago"}</strong></div>
+        <div class="data-item"><span>Comanda</span><strong>${order.test_order ? "No aplica (simulación)" : order.order_printed ? "Impresa" : order.payment_confirmed ? "En cola de impresión" : "Bloqueada hasta aprobar pago"}</strong></div>
       </div>
     </section>
     <section class="detail-section"><h3>Productos</h3>${renderProducts(order.productos)}</section>
     <section class="detail-section">
       <h3>Comprobante</h3>
-      ${order.comprobante
+      ${order.test_order
+        ? '<p class="muted">No hay comprobante real; el pago confirmado es solo de demostración.</p>'
+        : order.comprobante
         ? `<img class="proof-image" src="${escapeHtml(order.comprobante.url)}" alt="Comprobante del pedido ${escapeHtml(order.numero)}">
            <p class="proof-caption">Recibido: ${escapeHtml(formatDate(order.comprobante.recibido_en))}${order.comprobante.caption ? ` · ${escapeHtml(order.comprobante.caption)}` : ""}</p>`
         : '<p class="muted">Aún no se ha recibido un comprobante.</p>'}
@@ -334,6 +340,25 @@ async function markReady(id) {
   }
 }
 
+async function createSimulationOrder() {
+  const button = byId("test-order-button");
+  if (!window.confirm("Se agregará al panel una simulación de pago confirmado. No se enviará a impresión ni se notificará a ningún cliente. ¿Continuar?")) return;
+  button.disabled = true;
+  try {
+    const data = await request("/api/admin/test-orders", {
+      method: "POST",
+      body: "{}"
+    });
+    state.selectedId = data.order.id;
+    showNotice("Simulación creada. Está marcada como prueba y no se imprimirá.");
+    await refreshOrders();
+  } catch (error) {
+    showNotice(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function startEvents() {
   if (state.eventSource) state.eventSource.close();
   state.eventSource = new EventSource("/api/admin/events");
@@ -409,6 +434,7 @@ byId("logout-button").addEventListener("click", async () => {
 });
 
 byId("refresh-button").addEventListener("click", refreshOrders);
+byId("test-order-button").addEventListener("click", createSimulationOrder);
 byId("push-button").addEventListener("click", activatePush);
 
 async function initialize() {
