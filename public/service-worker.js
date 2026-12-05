@@ -1,4 +1,4 @@
-const CACHE_NAME = "molinos-admin-v1";
+const CACHE_NAME = "molinos-admin-v2";
 const APP_SHELL = [
   "/admin",
   "/admin/admin.css",
@@ -45,26 +45,52 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { body: event.data?.text() || "" };
   }
-  const url = new URL(data.url || "/admin", self.location.origin).toString();
+  const url = getAppUrl(data.url);
+  const orderUrl = data.orderUrl ? getAppUrl(data.orderUrl) : null;
+  const showReviewAction = Boolean(orderUrl && orderUrl !== url);
   event.waitUntil(self.registration.showNotification(data.title || "Panadería Molinos", {
     body: data.body || "Hay una novedad en los pedidos.",
     icon: "/icons/molinos.svg",
     badge: "/icons/molinos.svg",
     tag: data.tag || "molinos-orders",
-    data: { url },
+    data: {
+      url,
+      orderUrl,
+      openInNewWindow: Boolean(data.openInNewWindow)
+    },
+    actions: showReviewAction
+      ? [{ action: "review-order", title: "Revisar pedido" }]
+      : [],
     renotify: true
   }));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/admin", self.location.origin).toString();
-  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+  const data = event.notification.data || {};
+  const target = event.action === "review-order" && data.orderUrl
+    ? getAppUrl(data.orderUrl)
+    : getAppUrl(data.url);
+  event.waitUntil((async () => {
+    if (data.openInNewWindow && event.action !== "review-order") {
+      return self.clients.openWindow(target);
+    }
+    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const existing = clients.find((client) => new URL(client.url).origin === self.location.origin);
     if (existing) {
-      existing.navigate(target);
+      await existing.navigate(target);
       return existing.focus();
     }
     return self.clients.openWindow(target);
-  }));
+  })());
 });
+
+function getAppUrl(value) {
+  const fallback = new URL("/admin", self.location.origin);
+  try {
+    const url = new URL(value || fallback, self.location.origin);
+    return url.origin === self.location.origin ? url.toString() : fallback.toString();
+  } catch {
+    return fallback.toString();
+  }
+}

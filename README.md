@@ -103,7 +103,10 @@ El encargado debe abrir `/admin` en Android, iniciar sesión y pulsar
 **Activar avisos** para registrar ese dispositivo para Web Push. El correo se
 envía al valor de `ADMIN_ALERT_EMAIL`. Sin configurar estas variables, el panel
 sigue actualizándose en tiempo real mientras está abierto, pero no se pueden
-entregar avisos push/correo en segundo plano.
+entregar avisos push/correo en segundo plano. Al tocar un aviso por comprobante
+recibido se abre el chat de WhatsApp del cliente; la acción **Revisar pedido**
+abre el detalle administrativo para validar el pago. El aviso de un pedido
+nuevo sin comprobante sigue abriendo directamente el pedido en el panel.
 
 ### WhatsApp y comprobantes
 
@@ -127,6 +130,8 @@ Las rutas `/api/admin/*` requieren sesión firmada en cookie `HttpOnly`,
 - `GET /api/admin/orders`, `GET /api/admin/orders/history` y
   `GET /api/admin/orders/:id`
 - `GET /api/admin/orders/:id/proof`
+- `GET /api/admin/orders/:id/whatsapp-chat` (redirige al chat si hay un
+  comprobante pendiente)
 - `POST /api/admin/orders/:id/confirm-payment`
 - `POST /api/admin/orders/:id/reject-payment`
 - `POST /api/admin/orders/:id/ready`

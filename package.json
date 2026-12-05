@@ -13,6 +13,7 @@
     "test:direct-order": "node --test scripts/test-direct-order.js scripts/test-direct-order-flow.js",
     "test:admin-orders": "node --test scripts/test-admin-orders.js",
     "test:admin-api": "node --test scripts/test-admin-api.js",
+    "test:service-worker": "node --test scripts/test-service-worker.js",
     "test:inbound-message": "node --test scripts/test-inbound-message.js",
     "test:supabase-repositories": "node --test scripts/test-supabase-repositories.js"
   },

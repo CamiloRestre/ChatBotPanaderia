@@ -40,6 +40,7 @@ import { publishAdminEvent, subscribeAdminEvents } from "./services/admin-events
 import { extractInboundMessage, extractIncomingText } from "./services/inbound-message.js";
 import { downloadWhatsAppImage } from "./services/whatsapp-media.js";
 import { sendWhatsAppMessage } from "./config/whatsapp.js";
+import { createWhatsAppChatUrl } from "./utils/whatsapp-chat.js";
 
 dotenv.config({ override: false });
 
@@ -410,6 +411,22 @@ app.get("/api/admin/orders/history", requireAdmin, async (_req, res) => {
   } catch (error) {
     console.error("❌ Error leyendo el historial de pedidos:", error.message);
     return res.status(500).json({ ok: false, error: "No se pudo leer el historial de pedidos." });
+  }
+});
+
+app.get("/api/admin/orders/:id/whatsapp-chat", requireAdmin, async (req, res) => {
+  try {
+    const order = await getAdminOrder(req.params.id);
+    if (!order) return res.status(404).send("Pedido no encontrado.");
+    const orderUrl = `/admin?order=${encodeURIComponent(order.id)}`;
+    if (order.payment_confirmed || order.payment_status !== "comprobante_recibido") {
+      return res.redirect(303, orderUrl);
+    }
+    const chatUrl = createWhatsAppChatUrl(order.whatsapp_phone || order.telefono);
+    return res.redirect(303, chatUrl || orderUrl);
+  } catch (error) {
+    console.error("❌ Error preparando el chat de WhatsApp del pedido:", error.message);
+    return res.status(500).send("No se pudo abrir el chat de WhatsApp.");
   }
 });
 

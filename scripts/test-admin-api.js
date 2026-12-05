@@ -160,6 +160,15 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   assert.equal(transferResponse.status, 201);
   const transfer = (await transferResponse.json()).pedido;
   assert.equal(transfer.estado, "pendiente_pago");
+  const pendingTransferChat = await fetch(
+    `${baseUrl}/api/admin/orders/${encodeURIComponent(transfer.id)}/whatsapp-chat`,
+    { headers: { Cookie: cookie }, redirect: "manual" }
+  );
+  assert.equal(pendingTransferChat.status, 303);
+  assert.equal(
+    pendingTransferChat.headers.get("location"),
+    `/admin?order=${encodeURIComponent(transfer.id)}`
+  );
 
   const cashResponse = await create(orderPayload("API-CASH", "efectivo"));
   assert.equal(cashResponse.status, 201);
