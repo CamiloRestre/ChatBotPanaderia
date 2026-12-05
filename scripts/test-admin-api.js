@@ -83,6 +83,11 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   assert.equal(panelResponse.status, 200);
   assert.match(panelResponse.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.match(await panelResponse.text(), /Panel de pedidos/);
+  const adminScriptResponse = await fetch(`${baseUrl}/admin/admin.js`);
+  assert.equal(adminScriptResponse.status, 200);
+  const adminScript = await adminScriptResponse.text();
+  assert.ok(adminScript.includes('return digits ? `/whatsapp-chat/${digits}` : null;'));
+  assert.ok(!adminScript.includes('/api/admin/orders/${encodeURIComponent(order.id)}/whatsapp-chat'));
   const manifestResponse = await fetch(`${baseUrl}/manifest.webmanifest`);
   assert.equal(manifestResponse.status, 200);
 

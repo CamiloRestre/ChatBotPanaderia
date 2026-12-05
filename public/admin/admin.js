@@ -26,6 +26,11 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function whatsAppChatRedirectPath(phone) {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  return digits ? `/whatsapp-chat/${digits}` : null;
+}
+
 function money(value) {
   const amount = Number(value);
   if (Number.isFinite(amount)) {
@@ -316,6 +321,7 @@ function renderHistory(history = []) {
 function renderDetail(order, { readOnly = false, targetId = "detail-panel" } = {}) {
   const detail = byId(targetId);
   const isTransfer = normalizedPaymentMethod(order) === "transferencia";
+  const chatPath = whatsAppChatRedirectPath(order.whatsapp_phone || order.telefono);
   const status = statusFor(order);
   const received = order.proof_status === "recibido";
   const actions = [];
@@ -371,7 +377,9 @@ function renderDetail(order, { readOnly = false, targetId = "detail-panel" } = {
            <p class="proof-caption">Recibido: ${escapeHtml(formatDate(order.comprobante.recibido_en))}${order.comprobante.caption ? ` · ${escapeHtml(order.comprobante.caption)}` : ""}</p>`
         : order.proof_status === "recibido"
           ? `<p class="muted">Recibido en WhatsApp. La imagen no se guarda en el sistema.</p>
-             <a class="button button-secondary" href="/api/admin/orders/${encodeURIComponent(order.id)}/whatsapp-chat" target="_blank" rel="noopener noreferrer">Abrir chat de WhatsApp</a>`
+             ${chatPath
+               ? `<a class="button button-secondary" href="${escapeHtml(chatPath)}" target="_blank" rel="noopener noreferrer">Abrir chat de WhatsApp</a>`
+               : '<p class="muted">No hay un número de WhatsApp válido para este pedido.</p>'}`
           : '<p class="muted">Aún no se ha recibido un comprobante.</p>'}
     </section>` : ""}
     ${order.payment_rejection_reason ? `<section class="detail-section"><h3>Motivo del rechazo</h3><p>${escapeHtml(order.payment_rejection_reason)}</p></section>` : ""}
