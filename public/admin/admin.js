@@ -202,7 +202,7 @@ function renderOrders() {
       </button>`;
   }).join("");
   list.querySelectorAll("[data-order-id]").forEach((button) => {
-    button.addEventListener("click", () => selectOrder(button.dataset.orderId));
+    button.addEventListener("click", () => selectOrder(button.dataset.orderId, { focusDetail: true }));
   });
 }
 
@@ -394,12 +394,18 @@ function renderDetail(order, { readOnly = false, targetId = "detail-panel" } = {
   byId("ready-button")?.addEventListener("click", () => markReady(order.id));
 }
 
-async function selectOrder(id) {
+async function selectOrder(id, { focusDetail = false } = {}) {
   state.selectedId = id;
   renderOrders();
   try {
     const data = await request(`/api/admin/orders/${encodeURIComponent(id)}`);
     renderDetail(data.order);
+    if (focusDetail) {
+      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth";
+      byId("detail-panel").scrollIntoView({ behavior, block: "start" });
+    }
   } catch (error) {
     showNotice(error.message, true);
   }
@@ -634,7 +640,7 @@ async function initialize() {
     showApp(session);
     await refreshOrders();
     const orderId = new URLSearchParams(window.location.search).get("order");
-    if (orderId) await selectOrder(orderId);
+    if (orderId) await selectOrder(orderId, { focusDetail: true });
   } catch {
     showLogin();
   }

@@ -173,7 +173,8 @@ main { max-width: 1280px; margin: 0 auto; }
   color: inherit;
   text-align: left;
 }
-.order-card:hover, .order-card[aria-current="true"] { border-color: #b98252; background: #fffaf4; }
+.order-card:hover { border-color: #b98252; background: #fffaf4; }
+.order-card[aria-current="true"] { border-color: #8e532b; background: #f3e4d3; }
 .order-title-row { justify-content: space-between; gap: 8px; }
 .order-number { font-size: .96rem; font-weight: 800; }
 .order-card p { margin: 6px 0 0; color: var(--muted); font-size: .88rem; }
