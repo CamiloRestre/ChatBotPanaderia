@@ -169,6 +169,15 @@ export async function listAdminOrders() {
     });
 }
 
+export async function listAdminOrderHistory() {
+  const orders = await readOrders();
+  const createdAt = (order) => {
+    const timestamp = Date.parse(order.creado_en || order.fecha || "");
+    return Number.isFinite(timestamp) ? timestamp : 0;
+  };
+  return orders.sort((a, b) => createdAt(b) - createdAt(a));
+}
+
 export async function getAdminOrder(id) {
   const order = await readOrder(id);
   return order && isTransfer(order) ? order : null;

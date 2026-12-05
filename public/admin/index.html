@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#552b1a">
-    <meta name="description" content="Panel privado de pedidos por transferencia de Panadería Molinos">
+    <meta name="description" content="Panel privado de pedidos de Panadería Molinos">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icons/molinos.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/admin/admin.css">
@@ -17,7 +17,7 @@
           <img class="brand-mark" src="/icons/molinos.svg" alt="">
           <p class="eyebrow">Panadería Molinos</p>
           <h1>Panel de pedidos</h1>
-          <p class="muted">Inicia sesión para revisar transferencias y comandas.</p>
+          <p class="muted">Inicia sesión para revisar pedidos, transferencias y comandas.</p>
           <form id="login-form">
             <label for="username">Usuario</label>
             <input id="username" name="username" autocomplete="username" required>
@@ -47,41 +47,91 @@
         <div id="notice" class="notice" role="status" hidden></div>
         <div id="notification-setup" class="setup-note" hidden></div>
 
-        <section class="metrics" aria-label="Resumen de pedidos">
-          <article class="metric metric-pending">
-            <span class="metric-label">Transferencias pendientes</span>
-            <strong id="count-pending">0</strong>
-          </article>
-          <article class="metric metric-preparing">
-            <span class="metric-label">En preparación</span>
-            <strong id="count-preparing">0</strong>
-          </article>
-          <article class="metric metric-ready">
-            <span class="metric-label">Listos</span>
-            <strong id="count-ready">0</strong>
-          </article>
+        <nav class="view-switch" aria-label="Secciones de pedidos">
+          <button id="operation-view-button" type="button" aria-pressed="true">Operación</button>
+          <button id="history-view-button" type="button" aria-pressed="false">Historial</button>
+        </nav>
+
+        <section id="operation-view">
+          <section class="metrics" aria-label="Resumen de pedidos">
+            <article class="metric metric-pending">
+              <span class="metric-label">Transferencias pendientes</span>
+              <strong id="count-pending">0</strong>
+            </article>
+            <article class="metric metric-preparing">
+              <span class="metric-label">En preparación</span>
+              <strong id="count-preparing">0</strong>
+            </article>
+            <article class="metric metric-ready">
+              <span class="metric-label">Listos</span>
+              <strong id="count-ready">0</strong>
+            </article>
+          </section>
+
+          <div class="workspace">
+            <section class="orders-panel" aria-labelledby="orders-heading">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">Operación</p>
+                  <h2 id="orders-heading">Pedidos por transferencia</h2>
+                </div>
+                <button id="refresh-button" class="icon-button" type="button" aria-label="Actualizar pedidos">↻</button>
+              </div>
+              <div id="orders-list" class="orders-list" aria-live="polite"></div>
+            </section>
+
+            <section id="detail-panel" class="detail-panel" aria-label="Detalle del pedido">
+              <div class="empty-detail">
+                <span class="empty-icon" aria-hidden="true">▤</span>
+                <h2>Selecciona un pedido</h2>
+                <p class="muted">Aquí verás los productos, el comprobante y el historial de cambios.</p>
+              </div>
+            </section>
+          </div>
         </section>
 
-        <div class="workspace">
-          <section class="orders-panel" aria-labelledby="orders-heading">
-            <div class="section-heading">
-              <div>
-                <p class="eyebrow">Operación</p>
-                <h2 id="orders-heading">Pedidos por transferencia</h2>
-              </div>
-              <button id="refresh-button" class="icon-button" type="button" aria-label="Actualizar pedidos">↻</button>
+        <section id="history-view" hidden>
+          <div class="history-header">
+            <div>
+              <h2>Historial de pedidos</h2>
+              <p class="muted">Consulta pedidos de todos los estados, incluidos pendientes y en preparación.</p>
             </div>
-            <div id="orders-list" class="orders-list" aria-live="polite"></div>
-          </section>
+            <div class="history-controls">
+              <label>
+                Método de pago
+                <select id="history-payment-filter">
+                  <option value="todos">Todos</option>
+                  <option value="transferencia">Transferencia</option>
+                  <option value="efectivo">Efectivo</option>
+                </select>
+              </label>
+              <label>
+                Buscar pedido
+                <input id="history-search" type="search" autocomplete="off" placeholder="Número, cliente o teléfono">
+              </label>
+            </div>
+          </div>
+          <p id="history-count" class="history-count" role="status" aria-live="polite">Cargando historial…</p>
 
-          <section id="detail-panel" class="detail-panel" aria-label="Detalle del pedido">
-            <div class="empty-detail">
-              <span class="empty-icon" aria-hidden="true">▤</span>
-              <h2>Selecciona un pedido</h2>
-              <p class="muted">Aquí verás los productos, el comprobante y el historial de cambios.</p>
-            </div>
-          </section>
-        </div>
+          <div class="workspace">
+            <section class="orders-panel" aria-labelledby="history-orders-heading">
+              <div class="section-heading">
+                <div>
+                  <h2 id="history-orders-heading">Pedidos registrados</h2>
+                </div>
+                <button id="refresh-history-button" class="icon-button" type="button" aria-label="Actualizar historial">↻</button>
+              </div>
+              <div id="history-orders-list" class="orders-list" aria-live="polite"></div>
+            </section>
+
+            <section id="history-detail-panel" class="detail-panel" aria-label="Detalle del pedido histórico">
+              <div class="empty-detail">
+                <h2>Selecciona un pedido</h2>
+                <p class="muted">Verás el método de pago, el estado, los productos y los cambios registrados.</p>
+              </div>
+            </section>
+          </div>
+        </section>
         <p class="footer-note">Los comprobantes solo son visibles para personal autenticado.</p>
       </section>
     </main>

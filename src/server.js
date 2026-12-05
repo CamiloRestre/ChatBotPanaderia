@@ -13,6 +13,7 @@ import {
   createOrder,
   getAdminOrder,
   listAdminOrders,
+  listAdminOrderHistory,
   listPendingOrders,
   markOrderAsPrinted,
   markOrderReady,
@@ -398,6 +399,16 @@ app.get("/api/admin/orders", requireAdmin, async (_req, res) => {
   } catch (error) {
     console.error("❌ Error leyendo pedidos para el panel:", error.message);
     return res.status(500).json({ ok: false, error: "No se pudieron leer los pedidos." });
+  }
+});
+
+app.get("/api/admin/orders/history", requireAdmin, async (_req, res) => {
+  try {
+    const orders = await listAdminOrderHistory();
+    return res.json({ ok: true, orders: orders.map(safeOrder) });
+  } catch (error) {
+    console.error("❌ Error leyendo el historial de pedidos:", error.message);
+    return res.status(500).json({ ok: false, error: "No se pudo leer el historial de pedidos." });
   }
 });
 

@@ -36,6 +36,11 @@ comprobantes y suscripciones push se guardan en Supabase para no depender del
 sistema de archivos efímero. El repositorio JSON sigue disponible para
 desarrollo local o instalaciones con almacenamiento persistente.
 
+La sección **Historial** permite consultar pedidos de todos los estados,
+filtrarlos por transferencia o efectivo y buscar por número, cliente o
+teléfono. Es una vista de solo lectura y no cambia la cola de impresión ni el
+estado de pago.
+
 Los pedidos en efectivo conservan su cola de impresión actual. Los pedidos por
 transferencia quedan con `estado: "pendiente_pago"` y no aparecen en
 `GET /pedidos/pendientes` hasta que el encargado confirme el pago. Al confirmar,
@@ -119,7 +124,8 @@ Las rutas `/api/admin/*` requieren sesión firmada en cookie `HttpOnly`,
 `SameSite=Strict`, HTTPS en producción y protección CSRF para cambios:
 
 - `POST /api/admin/login` y `POST /api/admin/logout`
-- `GET /api/admin/orders` y `GET /api/admin/orders/:id`
+- `GET /api/admin/orders`, `GET /api/admin/orders/history` y
+  `GET /api/admin/orders/:id`
 - `GET /api/admin/orders/:id/proof`
 - `POST /api/admin/orders/:id/confirm-payment`
 - `POST /api/admin/orders/:id/reject-payment`

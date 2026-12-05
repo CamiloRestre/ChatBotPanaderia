@@ -83,6 +83,8 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
 
   const unauthorized = await fetch(`${baseUrl}/api/admin/orders`);
   assert.equal(unauthorized.status, 401);
+  const unauthorizedHistory = await fetch(`${baseUrl}/api/admin/orders/history`);
+  assert.equal(unauthorizedHistory.status, 401);
   const malformedSession = await fetch(`${baseUrl}/api/admin/session`, {
     headers: { Cookie: "panaderia_admin=%" }
   });
@@ -129,6 +131,18 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   const cashResponse = await create(orderPayload("API-CASH", "efectivo"));
   assert.equal(cashResponse.status, 201);
   const cash = (await cashResponse.json()).pedido;
+
+  const historyResponse = await fetch(`${baseUrl}/api/admin/orders/history`, {
+    headers: { Cookie: cookie }
+  });
+  assert.equal(historyResponse.status, 200);
+  const history = (await historyResponse.json()).orders;
+  assert.deepEqual(
+    history.map((order) => [order.id, order.metodo_pago]).sort(),
+    [[cash.id, "efectivo"], [transfer.id, "transferencia"]].sort()
+  );
+  assert.ok(history.some((order) => order.id === cash.id && order.estado === "pendiente"));
+  assert.ok(history.some((order) => order.id === transfer.id && order.estado === "pendiente_pago"));
 
   const printQueueResponse = await fetch(`${baseUrl}/pedidos/pendientes`, {
     headers: { Authorization: "Bearer test-api-token" }

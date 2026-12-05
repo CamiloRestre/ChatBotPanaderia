@@ -2,7 +2,12 @@ const state = {
   csrf: "",
   username: "",
   orders: [],
+  historyOrders: [],
   selectedId: null,
+  selectedHistoryId: null,
+  currentView: "operation",
+  historyPaymentMethod: "todos",
+  historyQuery: "",
   notificationConfig: null
 };
 
@@ -43,23 +48,57 @@ function formatDate(value) {
   }).format(date);
 }
 
+function normalizedPaymentMethod(order) {
+  return String(order.metodo_pago || "").trim().toLowerCase();
+}
+
+function paymentMethodLabel(order) {
+  const method = normalizedPaymentMethod(order);
+  if (method === "transferencia") return "Transferencia";
+  if (method === "efectivo") return "Efectivo";
+  return method ? method[0].toUpperCase() + method.slice(1) : "Sin registrar";
+}
+
 function statusFor(order) {
+  const orderState = String(order.estado_pedido || order.estado || "").trim().toLowerCase();
+  if (orderState === "cancelado") {
+    return { label: "Cancelado", className: "cancelled" };
+  }
+  if (orderState === "listo") {
+    return { label: "Listo", className: "ready" };
+  }
   if (order.payment_status === "comprobante_recibido") {
     return { label: "Comprobante recibido", className: "received" };
   }
   if (order.payment_status === "rechazado") {
     return { label: "Requiere nuevo comprobante", className: "rejected" };
   }
-  if (order.payment_confirmed && order.estado_pedido === "listo") {
-    return { label: "Listo", className: "ready" };
+  if (normalizedPaymentMethod(order) === "transferencia") {
+    if (order.payment_confirmed) {
+      return { label: "En preparación", className: "preparing" };
+    }
+    if (order.payment_status === "pendiente" || orderState === "pendiente_pago") {
+      return { label: "Pendiente de pago", className: "" };
+    }
+  }
+  if (orderState === "impreso") {
+    return { label: "Impreso", className: "printed" };
+  }
+  if (orderState === "pendiente") {
+    return { label: "Pendiente", className: "" };
   }
   if (order.payment_confirmed) {
     return { label: "En preparación", className: "preparing" };
   }
-  if (order.payment_status === "pendiente") {
-    return { label: "Pendiente de pago", className: "" };
-  }
-  return { label: "Pedido anterior", className: "" };
+  const knownStates = {
+    pendiente_pago: "Pendiente de pago",
+    pendiente: "Pendiente",
+    impreso: "Impreso",
+    en_preparacion: "En preparación",
+    listo: "Listo",
+    cancelado: "Cancelado"
+  };
+  return { label: knownStates[orderState] || "Sin estado", className: "" };
 }
 
 async function request(url, options = {}) {
@@ -115,7 +154,10 @@ function showApp(session) {
   updateNotificationSetup();
   startEvents();
   if (!state.refreshTimer) {
-    state.refreshTimer = window.setInterval(refreshOrders, 30000);
+    state.refreshTimer = window.setInterval(() => {
+      refreshOrders();
+      if (state.currentView === "history") refreshHistory();
+    }, 30000);
   }
 }
 
@@ -146,7 +188,7 @@ function renderOrders() {
       <button class="order-card" type="button" data-order-id="${escapeHtml(order.id)}" aria-current="${active}">
         <div class="order-title-row">
           <span class="order-number">Pedido #${escapeHtml(order.numero)}</span>
-          <span class="status-pill ${status.className}">${status.label}</span>
+          <span class="status-pill ${status.className}">${escapeHtml(status.label)}</span>
         </div>
         <p>${escapeHtml(order.cliente)} · ${escapeHtml(order.whatsapp_phone || order.telefono)}</p>
         <p class="order-total">${escapeHtml(money(order.total))}</p>
@@ -155,6 +197,79 @@ function renderOrders() {
   }).join("");
   list.querySelectorAll("[data-order-id]").forEach((button) => {
     button.addEventListener("click", () => selectOrder(button.dataset.orderId));
+  });
+}
+
+function filteredHistoryOrders() {
+  const query = state.historyQuery.trim().toLocaleLowerCase("es-CO");
+  return state.historyOrders.filter((order) => {
+    if (
+      state.historyPaymentMethod !== "todos" &&
+      normalizedPaymentMethod(order) !== state.historyPaymentMethod
+    ) {
+      return false;
+    }
+    if (!query) return true;
+    return [
+      order.numero,
+      order.cliente,
+      order.telefono,
+      order.whatsapp_phone
+    ].some((value) => String(value || "").toLocaleLowerCase("es-CO").includes(query));
+  });
+}
+
+function renderHistoryDetailPlaceholder(message = "Selecciona un pedido") {
+  byId("history-detail-panel").innerHTML = `
+    <div class="empty-detail">
+      <h2>${escapeHtml(message)}</h2>
+      <p class="muted">Verás el método de pago, el estado, los productos y los cambios registrados.</p>
+    </div>`;
+}
+
+function renderHistoryOrders() {
+  const list = byId("history-orders-list");
+  const filtered = filteredHistoryOrders();
+  const count = filtered.length;
+  byId("history-count").textContent = `${count} ${count === 1 ? "pedido" : "pedidos"}`;
+
+  if (!state.historyOrders.length) {
+    list.innerHTML = '<div class="empty-list"><p>Todavía no hay pedidos registrados.</p></div>';
+    state.selectedHistoryId = null;
+    renderHistoryDetailPlaceholder();
+    return;
+  }
+  if (!filtered.length) {
+    list.innerHTML = '<div class="empty-list"><p>No encontramos pedidos con esos filtros.</p></div>';
+    state.selectedHistoryId = null;
+    renderHistoryDetailPlaceholder("Sin resultados");
+    return;
+  }
+  if (state.selectedHistoryId && !filtered.some((order) => order.id === state.selectedHistoryId)) {
+    state.selectedHistoryId = null;
+    renderHistoryDetailPlaceholder();
+  }
+
+  list.innerHTML = filtered.map((order) => {
+    const status = statusFor(order);
+    const method = normalizedPaymentMethod(order);
+    const methodClass = method === "efectivo" || method === "transferencia" ? method : "";
+    const active = order.id === state.selectedHistoryId;
+    return `
+      <button class="order-card history-order-card" type="button" data-history-order-id="${escapeHtml(order.id)}" aria-current="${active}">
+        <div class="order-title-row">
+          <span class="order-number">Pedido #${escapeHtml(order.numero)}</span>
+          <span class="status-pill ${status.className}">${escapeHtml(status.label)}</span>
+        </div>
+        <p><span class="payment-method ${methodClass}">${escapeHtml(paymentMethodLabel(order))}</span></p>
+        <p>${escapeHtml(order.cliente)} · ${escapeHtml(order.whatsapp_phone || order.telefono)}</p>
+        <p class="order-total">${escapeHtml(money(order.total))}</p>
+        <p>${escapeHtml(formatDate(order.creado_en || order.fecha))}</p>
+      </button>`;
+  }).join("");
+
+  list.querySelectorAll("[data-history-order-id]").forEach((button) => {
+    button.addEventListener("click", () => selectHistoryOrder(button.dataset.historyOrderId));
   });
 }
 
@@ -197,22 +312,30 @@ function renderHistory(history = []) {
     </div>`).join("");
 }
 
-function renderDetail(order) {
-  const detail = byId("detail-panel");
+function renderDetail(order, { readOnly = false, targetId = "detail-panel" } = {}) {
+  const detail = byId(targetId);
+  const isTransfer = normalizedPaymentMethod(order) === "transferencia";
   const status = statusFor(order);
   const received = order.proof_status === "recibido";
   const actions = [];
-  if (!order.payment_confirmed && received) {
+  if (!readOnly && isTransfer && !order.payment_confirmed && received) {
     actions.push('<button id="confirm-button" class="button button-success" type="button">✓ Confirmar pago</button>');
     actions.push('<button id="reject-button" class="button button-danger" type="button">Rechazar comprobante</button>');
   }
   if (
+    !readOnly &&
+    isTransfer &&
     order.payment_confirmed &&
     order.estado === "impreso" &&
     order.estado_pedido === "en_preparacion"
   ) {
     actions.push('<button id="ready-button" class="button button-success" type="button">Marcar pedido listo</button>');
   }
+  const printStatus = order.order_printed || order.estado === "impreso"
+    ? "Impresa"
+    : isTransfer
+      ? order.payment_confirmed ? "En cola de impresión" : "Bloqueada hasta aprobar pago"
+      : "Pendiente de impresión";
 
   detail.innerHTML = `
     <div class="detail-header">
@@ -221,7 +344,7 @@ function renderDetail(order) {
         <h2>Pedido #${escapeHtml(order.numero)}</h2>
         <p class="detail-subtitle">${escapeHtml(formatDate(order.creado_en || order.fecha))}</p>
       </div>
-      <span class="status-pill ${status.className}">${status.label}</span>
+      <span class="status-pill ${status.className}">${escapeHtml(status.label)}</span>
     </div>
     <div class="detail-total"><span>Total del pedido</span><strong>${escapeHtml(money(order.total))}</strong></div>
     <section class="detail-section">
@@ -232,21 +355,21 @@ function renderDetail(order) {
         <div class="data-item"><span>Teléfono de contacto</span><strong>${escapeHtml(order.telefono)}</strong></div>
         <div class="data-item"><span>Dirección</span><strong>${escapeHtml(order.direccion)}</strong></div>
         <div class="data-item"><span>Barrio / referencia</span><strong>${escapeHtml(order.neighborhood || order.referencia || "—")}</strong></div>
-        <div class="data-item"><span>Método de pago</span><strong>Transferencia</strong></div>
-        <div class="data-item"><span>Estado de pago</span><strong>${escapeHtml(status.label)}</strong></div>
+        <div class="data-item"><span>Método de pago</span><strong>${escapeHtml(paymentMethodLabel(order))}</strong></div>
+        <div class="data-item"><span>${isTransfer ? "Estado de pago" : "Estado del pedido"}</span><strong>${escapeHtml(status.label)}</strong></div>
         <div class="data-item"><span>Subtotal</span><strong>${escapeHtml(order.subtotal === null ? "—" : money(order.subtotal))}</strong></div>
         <div class="data-item"><span>Domicilio</span><strong>${escapeHtml(order.domicilio === null ? "—" : money(order.domicilio))}</strong></div>
-        <div class="data-item"><span>Comanda</span><strong>${order.order_printed ? "Impresa" : order.payment_confirmed ? "En cola de impresión" : "Bloqueada hasta aprobar pago"}</strong></div>
+        <div class="data-item"><span>Comanda</span><strong>${printStatus}</strong></div>
       </div>
     </section>
     <section class="detail-section"><h3>Productos</h3>${renderProducts(order.productos)}</section>
-    <section class="detail-section">
+    ${isTransfer ? `<section class="detail-section">
       <h3>Comprobante</h3>
       ${order.comprobante
         ? `<img class="proof-image" src="${escapeHtml(order.comprobante.url)}" alt="Comprobante del pedido ${escapeHtml(order.numero)}">
            <p class="proof-caption">Recibido: ${escapeHtml(formatDate(order.comprobante.recibido_en))}${order.comprobante.caption ? ` · ${escapeHtml(order.comprobante.caption)}` : ""}</p>`
         : '<p class="muted">Aún no se ha recibido un comprobante.</p>'}
-    </section>
+    </section>` : ""}
     ${order.payment_rejection_reason ? `<section class="detail-section"><h3>Motivo del rechazo</h3><p>${escapeHtml(order.payment_rejection_reason)}</p></section>` : ""}
     ${actions.length ? `<section class="detail-section">
       ${order.payment_confirmed ? "" : '<label for="rejection-reason">Motivo (opcional)</label><textarea id="rejection-reason" class="reason-field" maxlength="500" placeholder="Indica qué debe corregir el cliente"></textarea>'}
@@ -268,6 +391,44 @@ async function selectOrder(id) {
   } catch (error) {
     showNotice(error.message, true);
   }
+}
+
+function selectHistoryOrder(id) {
+  const order = state.historyOrders.find((item) => item.id === id);
+  if (!order) return;
+  state.selectedHistoryId = id;
+  renderHistoryOrders();
+  renderDetail(order, { readOnly: true, targetId: "history-detail-panel" });
+}
+
+async function refreshHistory() {
+  const list = byId("history-orders-list");
+  list.innerHTML = '<div class="empty-list"><p>Cargando historial…</p></div>';
+  try {
+    const data = await request("/api/admin/orders/history");
+    state.historyOrders = data.orders;
+    renderHistoryOrders();
+    if (state.selectedHistoryId) {
+      const selected = state.historyOrders.find((order) => order.id === state.selectedHistoryId);
+      if (selected && filteredHistoryOrders().some((order) => order.id === selected.id)) {
+        renderDetail(selected, { readOnly: true, targetId: "history-detail-panel" });
+      }
+    }
+  } catch (error) {
+    list.innerHTML = '<div class="empty-list"><p>No se pudo cargar el historial. Intenta actualizarlo.</p></div>';
+    byId("history-count").textContent = "Error al cargar";
+    showNotice(error.message, true);
+  }
+}
+
+function setCurrentView(view) {
+  state.currentView = view;
+  const isHistory = view === "history";
+  byId("operation-view").hidden = isHistory;
+  byId("history-view").hidden = !isHistory;
+  byId("operation-view-button").setAttribute("aria-pressed", String(!isHistory));
+  byId("history-view-button").setAttribute("aria-pressed", String(isHistory));
+  if (isHistory) refreshHistory();
 }
 
 async function refreshOrders() {
@@ -337,7 +498,10 @@ async function markReady(id) {
 function startEvents() {
   if (state.eventSource) state.eventSource.close();
   state.eventSource = new EventSource("/api/admin/events");
-  state.eventSource.addEventListener("update", () => refreshOrders());
+  state.eventSource.addEventListener("update", () => {
+    refreshOrders();
+    if (state.currentView === "history") refreshHistory();
+  });
   state.eventSource.onerror = () => {
     if (state.eventSource.readyState === EventSource.CLOSED) {
       showNotice("Se perdió la conexión en tiempo real; los pedidos se actualizarán periódicamente.", true);
@@ -409,6 +573,17 @@ byId("logout-button").addEventListener("click", async () => {
 });
 
 byId("refresh-button").addEventListener("click", refreshOrders);
+byId("operation-view-button").addEventListener("click", () => setCurrentView("operation"));
+byId("history-view-button").addEventListener("click", () => setCurrentView("history"));
+byId("refresh-history-button").addEventListener("click", refreshHistory);
+byId("history-payment-filter").addEventListener("change", (event) => {
+  state.historyPaymentMethod = event.currentTarget.value;
+  renderHistoryOrders();
+});
+byId("history-search").addEventListener("input", (event) => {
+  state.historyQuery = event.currentTarget.value;
+  renderHistoryOrders();
+});
 byId("push-button").addEventListener("click", activatePush);
 
 async function initialize() {
