@@ -162,7 +162,7 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
   assert.equal(transfer.estado, "pendiente_pago");
   const pendingTransferChat = await fetch(
     `${baseUrl}/api/admin/orders/${encodeURIComponent(transfer.id)}/whatsapp-chat`,
-    { headers: { Cookie: cookie }, redirect: "manual" }
+    { redirect: "manual" }
   );
   assert.equal(pendingTransferChat.status, 303);
   assert.equal(
@@ -241,7 +241,7 @@ test("protege el panel y mantiene transferencia fuera de la cola de impresión",
 
   const receivedProofChat = await fetch(
     `${baseUrl}/api/admin/orders/${encodeURIComponent(transfer.id)}/whatsapp-chat`,
-    { headers: { Cookie: cookie }, redirect: "manual" }
+    { redirect: "manual" }
   );
   assert.equal(receivedProofChat.status, 303);
   assert.equal(receivedProofChat.headers.get("location"), "https://wa.me/573001234567");

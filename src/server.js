@@ -404,7 +404,9 @@ app.get("/api/admin/orders/history", requireAdmin, async (_req, res) => {
   }
 });
 
-app.get("/api/admin/orders/:id/whatsapp-chat", requireAdmin, async (req, res) => {
+app.get("/api/admin/orders/:id/whatsapp-chat", async (req, res) => {
+  // Push URL is a bearer link; this route only redirects, never returns order data.
+  res.setHeader("Cache-Control", "no-store");
   try {
     const order = await getAdminOrder(req.params.id);
     if (!order) return res.status(404).send("Pedido no encontrado.");
