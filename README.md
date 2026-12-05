@@ -133,7 +133,8 @@ Las rutas `/api/admin/*` requieren sesión firmada en cookie `HttpOnly`,
 - `GET /api/admin/orders/:id/whatsapp-chat` (redirige al chat si hay un
   comprobante pendiente)
 - `GET /whatsapp-chat/:phone` (valida el número y redirige a WhatsApp; se usa
-  desde notificaciones y el enlace del panel)
+  como alternativa desde el enlace del panel; las notificaciones abren el
+  enlace oficial `wa.me` directamente)
 - `POST /api/admin/orders/:id/confirm-payment`
 - `POST /api/admin/orders/:id/reject-payment`
 - `POST /api/admin/orders/:id/ready`

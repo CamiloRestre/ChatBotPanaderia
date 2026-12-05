@@ -55,6 +55,7 @@ self.addEventListener("push", (event) => {
     tag: data.tag || "molinos-orders",
     data: {
       url,
+      whatsappUrl: getWhatsAppUrl(data.whatsappUrl),
       orderUrl,
       openInNewWindow: Boolean(data.openInNewWindow)
     },
@@ -73,6 +74,14 @@ self.addEventListener("notificationclick", (event) => {
     : getAppUrl(data.url);
   event.waitUntil((async () => {
     if (data.openInNewWindow && event.action !== "review-order") {
+      if (data.whatsappUrl) {
+        try {
+          await self.clients.openWindow(data.whatsappUrl);
+          return;
+        } catch (error) {
+          console.error("No se pudo abrir WhatsApp desde la notificación:", error);
+        }
+      }
       return self.clients.openWindow(target);
     }
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -93,4 +102,10 @@ function getAppUrl(value) {
   } catch {
     return fallback.toString();
   }
+}
+
+function getWhatsAppUrl(value) {
+  return typeof value === "string" && /^https:\/\/wa\.me\/[1-9]\d{7,14}$/.test(value)
+    ? value
+    : null;
 }

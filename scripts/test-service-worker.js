@@ -80,6 +80,7 @@ test("muestra la acción para volver al pedido en avisos que abren WhatsApp", as
       json: () => ({
         title: "Comprobante recibido",
         url: "/whatsapp-chat/573001234567",
+        whatsappUrl: "https://wa.me/573001234567",
         orderUrl: "/admin?order=order-1",
         openInNewWindow: true
       })
@@ -94,21 +95,21 @@ test("muestra la acción para volver al pedido en avisos que abren WhatsApp", as
     [{ action: "review-order", title: "Revisar pedido" }]
   );
   assert.equal(options.data.openInNewWindow, true);
+  assert.equal(options.data.whatsappUrl, "https://wa.me/573001234567");
 });
 
-test("el clic abre el enlace al chat en una ventana separada", async () => {
+test("el clic abre directamente WhatsApp desde la notificación", async () => {
   const harness = createServiceWorkerHarness();
   const click = dispatchNotificationClick(harness, {
     url: "/whatsapp-chat/573001234567",
+    whatsappUrl: "https://wa.me/573001234567",
     orderUrl: "/admin?order=order-1",
     openInNewWindow: true
   });
   await click.pending;
 
   assert.equal(click.isClosed(), true);
-  assert.deepEqual(harness.openedWindows, [
-    `${appOrigin}/whatsapp-chat/573001234567`
-  ]);
+  assert.deepEqual(harness.openedWindows, ["https://wa.me/573001234567"]);
   assert.deepEqual(harness.navigations, []);
 });
 
@@ -118,6 +119,7 @@ test("la acción Revisar pedido enfoca el detalle del pedido en el panel", async
   harness.setWindowClients([existingClient]);
   const click = dispatchNotificationClick(harness, {
     url: "/whatsapp-chat/573001234567",
+    whatsappUrl: "https://wa.me/573001234567",
     orderUrl: "/admin?order=order-1",
     openInNewWindow: true
   }, "review-order");
@@ -126,6 +128,26 @@ test("la acción Revisar pedido enfoca el detalle del pedido en el panel", async
   assert.deepEqual(harness.navigations, [`${appOrigin}/admin?order=order-1`]);
   assert.deepEqual(harness.focused, [existingClient.url]);
   assert.deepEqual(harness.openedWindows, []);
+});
+
+test("rechaza enlaces externos que no sean de WhatsApp", async () => {
+  const harness = createServiceWorkerHarness();
+  let pending;
+  harness.listeners.get("push")({
+    data: {
+      json: () => ({
+        title: "Comprobante recibido",
+        url: "/whatsapp-chat/573001234567",
+        whatsappUrl: "https://example.com/",
+        openInNewWindow: true
+      })
+    },
+    waitUntil: (promise) => { pending = promise; }
+  });
+  await pending;
+
+  const [, options] = harness.notifications[0];
+  assert.equal(options.data.whatsappUrl, null);
 });
 
 test("rechaza destinos de notificación fuera del origen de la aplicación", async () => {
